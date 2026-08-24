@@ -1,0 +1,184 @@
+using System;
+using Microsoft.Xna.Framework;
+using Monocle;
+using TowerFall;
+
+namespace TFModFortRiseRace
+{
+  /// <summary>
+  /// La bande de progression, en haut de l'ecran.
+  ///
+  /// **Elle existe parce que la piste ne tient pas dans la vue.** On voit son propre
+  /// archer et ses voisins immediats, jamais la course entiere : sans cette bande, on
+  /// ne sait ni de combien on mene, ni de combien on est mene, et une course dont on
+  /// ignore le classement n'est plus qu'une course contre un decor.
+  ///
+  /// **Elle donne la POSITION, pas le temps.** Le chronometre n'a de sens qu'a
+  /// l'arrivee ; pendant la course, la seule question est de savoir qui est devant.
+  /// Chaque archer y est un jeton de sa couleur, et l'ordre des jetons est l'ordre de
+  /// la course - rien a lire, rien a convertir.
+  /// </summary>
+  public class RaceHud : Entity
+  {
+    /// <summary>La couche du HUD : elle se dessine en coordonnees d'ecran.</summary>
+    private const int LAYER = 1;
+
+    private const float BAR_Y = 12f;
+    private const float BAR_MARGIN = 20f;
+    private const float TOKEN = 5f;
+
+    private readonly RaceRoundLogic logic;
+
+    private float phase;
+
+    public RaceHud(RaceRoundLogic logic) : base(LAYER)
+    {
+      this.logic = logic;
+      Depth = -100000;
+    }
+
+    public override void Update()
+    {
+      base.Update();
+      phase += Engine.TimeMult;
+    }
+
+    private static float ScreenWidth => Engine.Instance != null && Engine.Instance.Screen != null
+        ? Engine.Instance.Screen.Width
+        : 320f;
+
+    /// <summary>Minutes et secondes au dixieme : c'est a ce grain qu'on se compare.</summary>
+    private static string Clock(float seconds)
+    {
+      int minutes = (int)(seconds / 60f);
+      float rest = seconds - minutes * 60f;
+
+      return minutes > 0 ? $"{minutes}:{rest:00.0}" : $"{rest:0.0}";
+    }
+
+    private static string Place(int rank)
+    {
+      switch (rank)
+      {
+        case 1: return "1ST";
+        case 2: return "2ND";
+        case 3: return "3RD";
+        default: return rank + "TH";
+      }
+    }
+
+    public override void Render()
+    {
+      base.Render();
+
+      try
+      {
+        Bar();
+
+        if (logic.Over)
+        {
+          Results();
+        }
+      }
+      catch (Exception e)
+      {
+        Logger.Error("RaceHud.Render: " + e.Message);
+      }
+    }
+
+    private void Bar()
+    {
+      float left = BAR_MARGIN;
+      float right = ScreenWidth - BAR_MARGIN;
+
+      Draw.Rect(left, BAR_Y, right - left, 1f, Color.White * 0.25f);
+
+      // Le damier de l'arrivee, en petit, au bout de la bande : c'est le meme signe
+      // qu'au bout de la piste, donc rien de nouveau a apprendre.
+      for (int i = 0; i < 4; i++)
+      {
+        Draw.Rect(right - 2f, BAR_Y - 4f + i * 2f, 2f, 2f, i % 2 == 0 ? Color.White : Color.Black);
+      }
+
+      for (int i = 0; i < TFGame.Players.Length; i++)
+      {
+        if (!logic.Racing(i))
+        {
+          continue;
+        }
+
+        float x = MathHelper.Lerp(left, right - 3f, logic.Progress(i));
+        Color color = ArcherData.GetColorA(i);
+
+        if (logic.Gone(i))
+        {
+          // Tombe : le jeton reste ou il s'est arrete, eteint. La place perdue se lit
+          // aussi bien que la place gagnee.
+          Draw.Rect(x - 1f, BAR_Y - 1f, 3f, 3f, color * 0.35f);
+          continue;
+        }
+
+        int rank = logic.Rank(i);
+
+        // Les couloirs sont empiles : le jeton l'est aussi, ce qui evite qu'ils se
+        // recouvrent et rappelle qui court ou.
+        float y = BAR_Y - TOKEN / 2f + (logic.LaneOf(i) - (logic.Lanes - 1) / 2f) * 1.5f;
+
+        Draw.Rect(x - 1f, y - 1f, TOKEN + 2f, TOKEN + 2f, Color.Black);
+        Draw.Rect(x, y, TOKEN, TOKEN, color);
+
+        if (rank > 0)
+        {
+          Draw.OutlineTextCentered(TFGame.Font, rank.ToString(),
+              new Vector2(x + TOKEN / 2f, BAR_Y - 10f), color, 1f);
+        }
+      }
+    }
+
+    private void Results()
+    {
+      float middle = ScreenWidth / 2f;
+
+      // Un battement leger : l'ecran de classement arrive au milieu de l'action, et il
+      // faut qu'on le remarque sans qu'il masque la fin de la course.
+      float wobble = 2f + 0.1f * (float)Math.Abs(Math.Sin(phase * 0.12f));
+
+      Draw.OutlineTextCentered(TFGame.Font, "FINISH", new Vector2(middle, 34f),
+          Calc.HexToColor("FFEC5E"), wobble);
+
+      float y = 54f;
+
+      for (int place = 1; place <= logic.Lanes; place++)
+      {
+        for (int i = 0; i < TFGame.Players.Length; i++)
+        {
+          if (logic.Rank(i) != place)
+          {
+            continue;
+          }
+
+          Draw.OutlineTextCentered(TFGame.Font,
+              Place(place) + "   " + Clock(logic.TimeOf(i)),
+              new Vector2(middle, y), ArcherData.GetColorA(i), 1f);
+
+          y += 12f;
+        }
+      }
+
+      // Ceux qui ne sont pas arrives : ils comptent aussi, et le taire donnerait
+      // l'impression qu'ils n'ont pas couru.
+      for (int i = 0; i < TFGame.Players.Length; i++)
+      {
+        if (!logic.Racing(i) || logic.Rank(i) > 0)
+        {
+          continue;
+        }
+
+        Draw.OutlineTextCentered(TFGame.Font, "OUT", new Vector2(middle, y),
+            ArcherData.GetColorA(i) * 0.6f, 1f);
+
+        y += 12f;
+      }
+    }
+  }
+}
