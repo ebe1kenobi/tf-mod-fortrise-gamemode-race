@@ -1,5 +1,6 @@
 using System;
 using System.Xml;
+using Microsoft.Xna.Framework;
 using Monocle;
 using MonoMod.Utils;
 using TowerFall;
@@ -40,17 +41,16 @@ namespace TFModFortRiseRace
 
       try
       {
-        int lanes = Racers();
-
         Current = RaceTrack.Build(
-            lanes,
-            TFModFortRiseRaceModule.Settings.RaceLength,
-            TFModFortRiseRaceModule.Settings.RaceDensity,
-            TFModFortRiseRaceModule.Settings.RaceIdenticalLanes);
+            TFModFortRiseRaceModule.Settings.RaceWidth,
+            TFModFortRiseRaceModule.Settings.RaceHeight,
+            TFModFortRiseRaceModule.Settings.RaceThickness,
+            TFModFortRiseRaceModule.Settings.RaceDensity);
 
         RememberSourceLevel(matchSettings);
 
-        Logger.Info($"[Race] {lanes} couloirs, {Current.Columns}x{Current.Rows} cases");
+        Logger.Info($"[Race] circuit {Current.Columns}x{Current.Rows} cases, "
+            + $"couloir de {Current.Thickness}, {Current.Hazards.Count} pieges");
 
         return Build(Current);
       }
@@ -62,22 +62,6 @@ namespace TFModFortRiseRace
         // continue. Un mode de jeu qui ne rend PAS de niveau fait tomber le jeu.
         return base.GetNextRoundLevel(matchSettings, roundIndex, out randomSeed);
       }
-    }
-
-    /// <summary>Archers en lice, donc couloirs a tracer.</summary>
-    private static int Racers()
-    {
-      int count = 0;
-
-      for (int i = 0; i < TFGame.Players.Length; i++)
-      {
-        if (TFGame.Players[i])
-        {
-          count++;
-        }
-      }
-
-      return Math.Max(1, count);
     }
 
     /// <summary>
@@ -127,17 +111,36 @@ namespace TFModFortRiseRace
       XmlElement entities = doc.CreateElement("Entities");
       int id = 0;
 
-      // Des points d'apparition, un par couloir, meme si la manche place elle-meme ses
-      // coureurs : le jeu en cherche ailleurs que dans notre code - la sequence de
-      // debut de manche, par exemple - et un niveau qui n'en declare aucun est un
-      // niveau ou quelque chose finira par chercher dans une liste vide.
-      for (int lane = 0; lane < plan.Lanes; lane++)
+      // Des points d'apparition sur la ligne de depart, meme si la manche place
+      // elle-meme ses coureurs : le jeu en cherche ailleurs que dans notre code - la
+      // sequence de debut de manche, par exemple - et un niveau qui n'en declare aucun
+      // est un niveau ou quelque chose finira par chercher dans une liste vide.
+      for (int slot = 0; slot < 8; slot++)
       {
+        Vector2 at = plan.StartAt(slot, 8);
+
         XmlElement point = doc.CreateElement("PlayerSpawn");
         point.SetAttribute("id", (id++).ToString());
-        point.SetAttribute("x", ((int)plan.SpawnX()).ToString());
-        point.SetAttribute("y", ((int)plan.SpawnY(lane)).ToString());
+        point.SetAttribute("x", ((int)at.X).ToString());
+        point.SetAttribute("y", ((int)at.Y).ToString());
         entities.AppendChild(point);
+      }
+
+      // Les pieges. Ils passent par le XML plutot que par un ajout a la main : c'est le
+      // chargeur du jeu qui construit ces entites, avec leurs sprites, leurs sons et
+      // leurs variantes - les rebatir nous-memes reviendrait a recopier son travail, et
+      // a le recopier moins bien.
+      foreach (RaceTrack.Hazard hazard in plan.Hazards)
+      {
+        XmlElement element = Hazard(doc, hazard);
+
+        if (element == null)
+        {
+          continue;
+        }
+
+        element.SetAttribute("id", (id++).ToString());
+        entities.AppendChild(element);
       }
 
       XmlElement solids = doc.CreateElement("Solids");
@@ -168,6 +171,61 @@ namespace TFModFortRiseRace
       doc.AppendChild(level);
 
       return level;
+    }
+
+    /// <summary>
+    /// Un piege, dans la forme exacte que le chargeur du jeu attend.
+    ///
+    /// Les noms et les attributs viennent du repartiteur de <c>Level</c> : "Mud" et
+    /// "HotCoals" prennent une position et une largeur, "SpikeBall" prend une position
+    /// et un NOEUD ENFANT qui donne son point d'accroche. Ce noeud n'est pas
+    /// facultatif - <c>xml.FirstNode()</c> le lit sans garde - et l'oublier ferait
+    /// tomber le chargement du niveau entier.
+    ///
+    /// La lave n'est pas de la partie : elle existe dans le jeu mais le chargeur ne sait
+    /// pas la construire depuis un fichier - c'est la maree du monde sombre, pilotee par
+    /// son propre systeme. Les braises en tiennent lieu : meme role, meme danger de
+    /// contact, et elles se posent au sol.
+    /// </summary>
+    private static XmlElement Hazard(XmlDocument doc, RaceTrack.Hazard hazard)
+    {
+      switch (hazard.Kind)
+      {
+        case RaceTrack.HazardKind.Mud:
+        {
+          XmlElement mud = doc.CreateElement("Mud");
+          mud.SetAttribute("x", hazard.X.ToString());
+          mud.SetAttribute("y", hazard.Y.ToString());
+          mud.SetAttribute("width", hazard.Width.ToString());
+          return mud;
+        }
+
+        case RaceTrack.HazardKind.Coals:
+        {
+          XmlElement coals = doc.CreateElement("HotCoals");
+          coals.SetAttribute("x", hazard.X.ToString());
+          coals.SetAttribute("y", hazard.Y.ToString());
+          coals.SetAttribute("width", hazard.Width.ToString());
+          return coals;
+        }
+
+        case RaceTrack.HazardKind.Ball:
+        {
+          XmlElement ball = doc.CreateElement("SpikeBall");
+          ball.SetAttribute("x", hazard.X.ToString());
+          ball.SetAttribute("y", hazard.Y.ToString());
+
+          XmlElement node = doc.CreateElement("node");
+          node.SetAttribute("x", hazard.PivotX.ToString());
+          node.SetAttribute("y", hazard.PivotY.ToString());
+          ball.AppendChild(node);
+
+          return ball;
+        }
+
+        default:
+          return null;
+      }
     }
   }
 }

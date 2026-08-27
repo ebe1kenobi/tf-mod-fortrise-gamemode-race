@@ -19,6 +19,7 @@ namespace TFModFortRiseRace
     private static Type[] Hookables = [
         typeof(RaceRenderPatches),
         typeof(RaceWrapPatches),
+        typeof(RacePlayerPatches),
     ];
 
     public static TFModFortRiseRaceSettings Settings =>

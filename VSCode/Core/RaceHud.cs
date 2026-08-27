@@ -100,6 +100,16 @@ namespace TFModFortRiseRace
         Draw.Rect(right - 2f, BAR_Y - 4f + i * 2f, 2f, 2f, i % 2 == 0 ? Color.White : Color.Black);
       }
 
+      // Les traits de tour : la bande couvre TOUTE la course, pas un tour, sinon on ne
+      // saurait pas qui a un tour d'avance.
+      for (int lap = 1; lap < logic.Target; lap++)
+      {
+        float x = MathHelper.Lerp(left, right, lap / (float)logic.Target);
+        Draw.Rect(x, BAR_Y - 3f, 1f, 7f, Color.White * 0.35f);
+      }
+
+      int slot = 0;
+
       for (int i = 0; i < TFGame.Players.Length; i++)
       {
         if (!logic.Racing(i))
@@ -107,25 +117,19 @@ namespace TFModFortRiseRace
           continue;
         }
 
-        float x = MathHelper.Lerp(left, right - 3f, logic.Progress(i));
+        float x = MathHelper.Lerp(left, right - 3f, logic.Progress(i) / logic.Target);
         Color color = ArcherData.GetColorA(i);
-
-        if (logic.Gone(i))
-        {
-          // Tombe : le jeton reste ou il s'est arrete, eteint. La place perdue se lit
-          // aussi bien que la place gagnee.
-          Draw.Rect(x - 1f, BAR_Y - 1f, 3f, 3f, color * 0.35f);
-          continue;
-        }
 
         int rank = logic.Rank(i);
 
-        // Les couloirs sont empiles : le jeton l'est aussi, ce qui evite qu'ils se
-        // recouvrent et rappelle qui court ou.
-        float y = BAR_Y - TOKEN / 2f + (logic.LaneOf(i) - (logic.Lanes - 1) / 2f) * 1.5f;
+        // Les jetons sont EMPILES et non poses a la meme hauteur : sur un circuit
+        // partage, deux coureurs au coude a coude ont le meme avancement, et deux
+        // jetons superposes ne disent plus qu'ils sont deux.
+        float y = BAR_Y - TOKEN / 2f + (slot - 1.5f) * 1.6f;
+        slot++;
 
         Draw.Rect(x - 1f, y - 1f, TOKEN + 2f, TOKEN + 2f, Color.Black);
-        Draw.Rect(x, y, TOKEN, TOKEN, color);
+        Draw.Rect(x, y, TOKEN, TOKEN, logic.Gone(i) ? color * 0.4f : color);
 
         if (rank > 0)
         {
@@ -133,6 +137,28 @@ namespace TFModFortRiseRace
               new Vector2(x + TOKEN / 2f, BAR_Y - 10f), color, 1f);
         }
       }
+
+      if (logic.Target > 1)
+      {
+        Draw.TextCentered(TFGame.Font, "LAP " + (Leader() + 1) + "/" + logic.Target,
+            new Vector2(ScreenWidth / 2f, BAR_Y + 8f), Color.White * 0.6f);
+      }
+    }
+
+    /// <summary>Tours boucles par celui qui en a le plus. Sert au libelle du tour.</summary>
+    private int Leader()
+    {
+      int best = 0;
+
+      for (int i = 0; i < TFGame.Players.Length; i++)
+      {
+        if (logic.Racing(i) && logic.Laps(i) > best)
+        {
+          best = logic.Laps(i);
+        }
+      }
+
+      return Math.Min(best, logic.Target - 1);
     }
 
     private void Results()
@@ -148,7 +174,7 @@ namespace TFModFortRiseRace
 
       float y = 54f;
 
-      for (int place = 1; place <= logic.Lanes; place++)
+      for (int place = 1; place <= TFGame.Players.Length; place++)
       {
         for (int i = 0; i < TFGame.Players.Length; i++)
         {

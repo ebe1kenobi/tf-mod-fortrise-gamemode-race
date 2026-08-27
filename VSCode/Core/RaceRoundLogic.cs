@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Monocle;
 using TowerFall;
@@ -7,40 +6,34 @@ using TowerFall;
 namespace TFModFortRiseRace
 {
   /// <summary>
-  /// La manche : tout le monde part ensemble, chacun dans son couloir.
+  /// La manche : tout le monde sur le MEME circuit, et le premier a boucler ses tours
+  /// prend la manche.
   ///
-  /// **Elle ne descend pas du dernier survivant.** Il n'y a rien a survivre : les
-  /// couloirs sont etanches, personne ne peut toucher personne. La manche se termine
-  /// quand la ligne est franchie, pas quand il ne reste qu'un archer - et la logique du
-  /// jeu, qui arrete tout des qu'il n'en reste qu'un, terminerait la course a la
-  /// premiere arrivee alors que c'est justement la que se joue le classement.
+  /// <b>Elle ne descend pas du dernier survivant.</b> Il n'y a rien a survivre :
+  /// personne ne peut tuer personne (voir RacePlayerPatches). La manche se termine
+  /// quand la ligne est franchie pour la derniere fois, pas quand il ne reste qu'un
+  /// archer.
   ///
-  /// **Elle place elle-meme ses coureurs.** L'apparition du jeu melange les points au
-  /// hasard ; ici la place n'est pas decorative, c'est le couloir - et deux archers dans
-  /// le meme couloir, ou un couloir vide, ne seraient pas une course.
-  ///
-  /// **Elle conduit la camera.** Une piste de trois mille pixels ne tient pas dans un
-  /// ecran, et personne d'autre dans le jeu ne sait ou regarder.
+  /// <b>Elle conduit la camera.</b> Un circuit de mille pixels de large ne tient pas
+  /// dans un ecran, et personne d'autre dans le jeu ne sait ou regarder. Deux facons de
+  /// le faire, et elles donnent deux jeux differents : cadrer TOUT LE MONDE garde le
+  /// groupe ensemble au prix d'un dezoom qui rapetisse les archers ; suivre LE MENEUR
+  /// garde des archers lisibles au prix de laisser les autres hors champ - ils ne
+  /// meurent pas pour autant, ils courent en aveugle.
   /// </summary>
   public class RaceRoundLogic : RoundLogic
   {
     /// <summary>Zoom plancher : en dessous, un archer n'est plus qu'un point.</summary>
-    private const float MIN_ZOOM = 0.35f;
-
-    /// <summary>Marge gardee libre devant le meneur et derriere le dernier.</summary>
-    private const float EDGE_MARGIN = 22f;
+    private const float MIN_ZOOM = 0.3f;
 
     /// <summary>Marge autour du groupe quand la camera le cadre entier.</summary>
-    private const float GROUP_MARGIN = 28f;
+    private const float GROUP_MARGIN = 40f;
 
     /// <summary>Pixels par image, au plus, pour la camera.</summary>
-    private const float CAM_SPEED = 9f;
+    private const float CAM_SPEED = 12f;
 
     /// <summary>Vitesse de variation du zoom, par image.</summary>
     private const float ZOOM_SPEED = 0.012f;
-
-    /// <summary>Retard du mur derriere le bord gauche visible, en pixels.</summary>
-    private const float WALL_LAG = 4f;
 
     /// <summary>Images laissees aux autres apres la premiere arrivee.</summary>
     private const float GRACE = 900f;
@@ -49,14 +42,14 @@ namespace TFModFortRiseRace
     private const float EPILOGUE = 200f;
 
     /// <summary>Duree maximale d'une course, en images. Filet de securite.</summary>
-    private const float LIMIT = 60f * 60f * 4f;
-
-    private readonly List<RaceGoal> goals = new List<RaceGoal>();
+    private const float LIMIT = 60f * 60f * 6f;
 
     private RaceTrack.Plan plan;
-    private RaceWall wall;
+    private RaceFinishLine line;
 
-    private int[] lane;
+    private bool[] racing;
+    private int[] laps;
+    private bool[] armed;
     private int[] rank;
     private float[] finished;
     private bool[] gone;
@@ -83,17 +76,18 @@ namespace TFModFortRiseRace
     /// <summary>Vrai une fois la course close.</summary>
     public bool Over => over;
 
-    /// <summary>Couloirs de la manche.</summary>
-    public int Lanes => plan != null ? plan.Lanes : 0;
+    /// <summary>Tours a boucler pour gagner.</summary>
+    public int Target => Math.Max(1, TFModFortRiseRaceModule.Settings.RaceLaps);
 
     public bool Racing(int playerIndex)
     {
-      return lane != null && playerIndex < lane.Length && lane[playerIndex] >= 0;
+      return racing != null && playerIndex < racing.Length && racing[playerIndex];
     }
 
-    public int LaneOf(int playerIndex)
+    /// <summary>Tours deja boucles.</summary>
+    public int Laps(int playerIndex)
     {
-      return Racing(playerIndex) ? lane[playerIndex] : -1;
+      return laps != null && playerIndex < laps.Length ? laps[playerIndex] : 0;
     }
 
     /// <summary>Rang d'arrivee, ou zero si l'archer court encore.</summary>
@@ -108,13 +102,20 @@ namespace TFModFortRiseRace
       return finished != null && playerIndex < finished.Length ? finished[playerIndex] / 60f : 0f;
     }
 
-    /// <summary>Vrai pour un archer tombe avant la ligne.</summary>
+    /// <summary>Vrai pour un archer tombe avant la fin.</summary>
     public bool Gone(int playerIndex)
     {
       return gone != null && playerIndex < gone.Length && gone[playerIndex];
     }
 
-    /// <summary>Part de piste parcourue, de zero a un.</summary>
+    /// <summary>
+    /// Avancement total, en tours : la part de course faite.
+    ///
+    /// Le tour entamé compte pour ce qu'il vaut, et sa mesure est l'ANGLE autour du
+    /// centre du circuit. C'est la seule grandeur qui croisse regulierement sur un
+    /// anneau - une abscisse repartirait a zero a chaque virage, et la distance au
+    /// centre ne dirait rien du tout.
+    /// </summary>
     public float Progress(int playerIndex)
     {
       if (plan == null || !Racing(playerIndex))
@@ -124,23 +125,45 @@ namespace TFModFortRiseRace
 
       if (Rank(playerIndex) > 0)
       {
-        return 1f;
+        return Target;
       }
 
       Player player = Find(playerIndex);
 
       if (player == null)
       {
-        return progressAtDeath != null ? progressAtDeath[playerIndex] : 0f;
+        return laps[playerIndex];
       }
 
-      float start = plan.SpawnX();
-      float finish = plan.FinishColumn * RaceTrack.CELL;
-
-      return MathHelper.Clamp((player.X - start) / Math.Max(1f, finish - start), 0f, 1f);
+      return laps[playerIndex] + Angle(player.Position);
     }
 
-    private float[] progressAtDeath;
+    /// <summary>
+    /// Position sur le tour, de zero a un, comptee depuis la ligne.
+    ///
+    /// L'angle est pris autour du centre du circuit et remis a l'endroit de la ligne :
+    /// un archer qui vient de franchir la ligne est a zero, un archer sur le point de la
+    /// refranchir est proche de un.
+    /// </summary>
+    private float Angle(Vector2 at)
+    {
+      float cx = plan.WidthPixels / 2f;
+      float cy = plan.HeightPixels / 2f;
+
+      double here = Math.Atan2(at.Y - cy, at.X - cx);
+      double start = Math.Atan2(plan.BottomLaneMiddle - cy,
+          plan.FinishColumn * RaceTrack.CELL - cx);
+
+      // Le sens de la course - vers la droite en bas de l'ecran - est celui des angles
+      // DECROISSANTS, l'ordonnee du jeu allant vers le bas. D'ou la soustraction dans
+      // cet ordre.
+      double turned = start - here;
+
+      while (turned < 0d) { turned += Math.PI * 2d; }
+      while (turned >= Math.PI * 2d) { turned -= Math.PI * 2d; }
+
+      return (float)(turned / (Math.PI * 2d));
+    }
 
     public override void OnLevelLoadFinish()
     {
@@ -162,24 +185,23 @@ namespace TFModFortRiseRace
 
       int slots = TFGame.Players.Length;
 
-      lane = new int[slots];
+      racing = new bool[slots];
+      laps = new int[slots];
+      armed = new bool[slots];
       rank = new int[slots];
       finished = new float[slots];
       gone = new bool[slots];
-      progressAtDeath = new float[slots];
 
-      for (int i = 0; i < slots; i++)
-      {
-        lane[i] = -1;
-      }
-
-      goals.Clear();
       clock = 0f;
       sinceFirst = 0f;
       epilogue = EPILOGUE;
       crossed = 0;
       over = false;
       ended = false;
+
+      // Monocle n'appelle ni Removed ni ne vide Scene en fin de manche : le registre
+      // des grappins doit etre vide ICI, au debut, et pas seulement a la fin.
+      RaceGrapple.Reset();
 
       Level level = Session.CurrentLevel;
 
@@ -188,89 +210,80 @@ namespace TFModFortRiseRace
       if (plan == null)
       {
         // Le niveau engendre a echoue et l'on joue sur une salle ordinaire : on se
-        // rabat sur l'apparition du jeu, faute de couloirs ou placer qui que ce soit.
+        // rabat sur l'apparition du jeu, faute de circuit ou placer qui que ce soit.
         Players = SpawnPlayersFFA();
         return;
       }
 
       Players = SpawnRacers(level);
 
-      camX = 0f;
       zoom = FitZoom;
-      camY = CameraY(zoom);
+      camX = 0f;
+      camY = 0f;
 
-      for (int i = 0; i < plan.Lanes; i++)
-      {
-        float height = plan.Interior * RaceTrack.CELL;
-        float middle = plan.CeilingRow(i) * RaceTrack.CELL + height / 2f;
+      line = new RaceFinishLine(
+          new Vector2(plan.FinishColumn * RaceTrack.CELL + RaceTrack.CELL / 2f,
+              plan.BottomLaneMiddle),
+          plan.LaneHeight);
 
-        var goal = new RaceGoal(i,
-            new Vector2(plan.FinishColumn * RaceTrack.CELL + RaceTrack.CELL / 2f, middle),
-            height);
+      line.OnCross = Cross;
+      level.Add(line);
 
-        goal.OnCross = Cross;
+      var check = new RaceCheckpoint(
+          new Vector2(plan.CheckColumn * RaceTrack.CELL + RaceTrack.CELL / 2f,
+              plan.TopLaneMiddle),
+          plan.LaneHeight);
 
-        level.Add(goal);
-        goals.Add(goal);
-      }
-
-      if (TFModFortRiseRaceModule.Settings.RaceWall)
-      {
-        wall = new RaceWall(plan.HeightPixels);
-        level.Add(wall);
-      }
-      else
-      {
-        wall = null;
-      }
+      check.OnPass = Pass;
+      level.Add(check);
 
       level.Add(new RaceHud(this));
     }
 
     /// <summary>
-    /// Un archer par couloir, dans l'ordre des manettes.
+    /// Tous les coureurs sur la ligne de depart, cote a cote.
     ///
-    /// L'ordre importe peu, sa STABILITE beaucoup : le couloir du haut doit rester
-    /// celui du meme joueur d'une manche a l'autre, sans quoi on passe chaque depart a
-    /// se chercher au lieu de courir.
+    /// Ils ne sont plus separes : c'est tout le changement de ce mode. Se genant les uns
+    /// les autres au depart fait partie de la course, exactement comme se doubler dans
+    /// un virage.
     /// </summary>
     private int SpawnRacers(Level level)
     {
-      int next = 0;
+      int count = 0;
+      int total = 0;
 
       for (int i = 0; i < TFGame.Players.Length; i++)
       {
-        if (!TFGame.Players[i] || next >= plan.Lanes)
+        if (TFGame.Players[i])
+        {
+          total++;
+        }
+      }
+
+      for (int i = 0; i < TFGame.Players.Length; i++)
+      {
+        if (!TFGame.Players[i])
         {
           continue;
         }
 
-        lane[i] = next;
+        racing[i] = true;
 
-        var position = new Vector2(plan.SpawnX(), plan.SpawnY(next) + 2f);
-
-        level.Add(new Player(i, position, Allegiance.Neutral, Allegiance.Neutral,
+        level.Add(new Player(i, plan.StartAt(count, total),
+            Allegiance.Neutral, Allegiance.Neutral,
             Session.GetPlayerInventory(i), Session.GetSpawnHatState(i), true, true, true));
 
-        next++;
+        count++;
       }
 
-      return next;
+      return count;
     }
 
     public override void OnRoundStart()
     {
       base.OnRoundStart();
 
-      foreach (RaceGoal goal in goals)
-      {
-        goal.Open();
-      }
-
-      if (wall != null)
-      {
-        wall.Live = true;
-      }
+      line?.Open();
     }
 
     public override void OnUpdate()
@@ -316,7 +329,7 @@ namespace TFModFortRiseRace
         sinceFirst += Engine.TimeMult;
       }
 
-      Sweep();
+      Sweep(level);
 
       if (Left() == 0 || (crossed > 0 && sinceFirst >= GRACE) || clock >= LIMIT)
       {
@@ -324,25 +337,55 @@ namespace TFModFortRiseRace
       }
     }
 
-    /// <summary>Note les archers disparus, pour ne pas les attendre.</summary>
-    private void Sweep()
+    /// <summary>
+    /// Remet en piste les archers tombes.
+    ///
+    /// <b>Une chute ne sort pas de la course.</b> Personne ne peut tuer personne, donc
+    /// mourir ne peut venir que d'un piege ou d'une maladresse - et perdre la partie pour
+    /// une boule a pointes serait sans commune mesure. On repart de la ligne de depart,
+    /// tours conserves : le prix est le temps perdu a revenir, ce qui est deja lourd sur
+    /// un circuit.
+    /// </summary>
+    private void Sweep(Level level)
     {
-      for (int i = 0; i < lane.Length; i++)
+      for (int i = 0; i < racing.Length; i++)
       {
-        if (lane[i] < 0 || rank[i] > 0 || gone[i])
+        if (!racing[i] || rank[i] > 0)
         {
           continue;
         }
 
         Player player = Find(i);
 
-        if (player == null || player.Dead)
+        if (player != null && !player.Dead)
         {
-          gone[i] = true;
+          gone[i] = false;
+          continue;
         }
-        else
+
+        if (player != null)
         {
-          progressAtDeath[i] = Progress(i);
+          // Il meurt en ce moment meme : on attend qu'il quitte la scene, sinon on
+          // poserait un second archer du meme index a cote de son cadavre.
+          continue;
+        }
+
+        gone[i] = true;
+
+        try
+        {
+          level.Add(new Player(i, plan.StartAt(0, 1),
+              Allegiance.Neutral, Allegiance.Neutral,
+              Session.GetPlayerInventory(i), Session.GetSpawnHatState(i), false, false, true));
+
+          // On revient AVANT la ligne : le poste de controle est desarme, donc ce
+          // passage-la ne comptera pas de tour. Rentrer par la ligne ne doit pas
+          // rapporter ce qu'on n'a pas couru.
+          armed[i] = false;
+        }
+        catch (Exception e)
+        {
+          Logger.Error($"RaceRoundLogic.Sweep({i}): " + e.Message);
         }
       }
     }
@@ -352,9 +395,9 @@ namespace TFModFortRiseRace
     {
       int count = 0;
 
-      for (int i = 0; i < lane.Length; i++)
+      for (int i = 0; i < racing.Length; i++)
       {
-        if (lane[i] >= 0 && rank[i] == 0 && !gone[i])
+        if (racing[i] && rank[i] == 0)
         {
           count++;
         }
@@ -363,19 +406,40 @@ namespace TFModFortRiseRace
       return count;
     }
 
-    /// <summary>
-    /// Un archer coupe la ligne.
-    ///
-    /// Il quitte la piste aussitot : le laisser sur place le ferait pousser par le mur,
-    /// gener les suivants, et surtout la camera devrait continuer a le compter alors
-    /// qu'il n'a plus rien a faire. Sa place au classement, elle, est acquise.
-    /// </summary>
-    private void Cross(Player player, int laneIndex)
+    /// <summary>Le poste de controle : il ARME le tour en cours.</summary>
+    private void Pass(Player player)
     {
       int index = player.PlayerIndex;
 
-      if (index < 0 || index >= rank.Length || rank[index] > 0)
+      if (index >= 0 && index < armed.Length)
       {
+        armed[index] = true;
+      }
+    }
+
+    /// <summary>
+    /// Un archer coupe la ligne dans le bon sens.
+    ///
+    /// Le tour ne compte que si le poste de controle a ete passe depuis le dernier
+    /// franchissement : c'est ce qui distingue un tour d'un aller-retour sur place. Le
+    /// premier passage, celui du depart, n'est donc jamais compte - les coureurs
+    /// partent juste avant la ligne, poste desarme.
+    /// </summary>
+    private void Cross(Player player)
+    {
+      int index = player.PlayerIndex;
+
+      if (index < 0 || index >= rank.Length || rank[index] > 0 || !armed[index])
+      {
+        return;
+      }
+
+      armed[index] = false;
+      laps[index]++;
+
+      if (laps[index] < Target)
+      {
+        Sounds.sfx_multiCoinEarned.Play(player.X, 1f);
         return;
       }
 
@@ -385,6 +449,9 @@ namespace TFModFortRiseRace
 
       Sounds.sfx_darkWorldGo.Play(player.X, 1f);
 
+      // Il quitte la piste : le laisser sur place le ferait gener ceux qui bouclent
+      // encore, et la camera devrait continuer a le compter alors qu'il n'a plus rien a
+      // faire. Sa place au classement, elle, est acquise.
       player.RemoveSelf();
     }
 
@@ -417,19 +484,10 @@ namespace TFModFortRiseRace
 
       over = true;
       epilogue = EPILOGUE;
-
-      if (wall != null)
-      {
-        wall.Live = false;
-      }
     }
 
     /// <summary>
     /// Le point va au premier arrive, et a personne si personne n'arrive.
-    ///
-    /// Une course ou tout le monde s'est fait rattraper par le mur n'a pas de
-    /// vainqueur ; donner le point au moins mauvais recompenserait la survie, ce que ce
-    /// mode ne mesure pas.
     /// </summary>
     private void Epilogue(Level level)
     {
@@ -468,81 +526,77 @@ namespace TFModFortRiseRace
       }
     }
 
-    /// <summary>Le zoom qui fait tenir tous les couloirs dans la hauteur de l'ecran.</summary>
+    private const float WinH = 240f;
+
+    /// <summary>Le zoom qui ferait tenir le circuit entier dans l'ecran.</summary>
     private float FitZoom
     {
       get
       {
-        float fit = 240f / Math.Max(1f, plan.HeightPixels);
+        float fit = Math.Min(WinW / Math.Max(1f, plan.WidthPixels),
+                             WinH / Math.Max(1f, plan.HeightPixels));
+
         return MathHelper.Clamp(fit, MIN_ZOOM, 1f);
       }
     }
 
-    private float CameraY(float atZoom)
-    {
-      float visible = 240f / atZoom;
-      return (plan.HeightPixels - visible) / 2f;
-    }
-
     /// <summary>
-    /// Ou regarder.
+    /// Ou regarder, selon le reglage.
     ///
-    /// **Avec le mur, la camera reste AUSSI LOIN EN ARRIERE QUE POSSIBLE.** Elle se cale
-    /// sur le dernier tant que le meneur tient dans la fenetre, et n'avance que
-    /// lorsqu'il n'y tient plus. C'est ce qui donne au mur sa regle implicite : il ne
-    /// mord pas parce qu'on court moins vite, il mord parce qu'un ecran entier separe
-    /// desormais le dernier du premier. Une camera calee sur le meneur, elle, aurait
-    /// puni la moindre hesitation.
+    /// <b>Suivre le meneur</b> : la camera se cale sur celui qui a le plus avance, a
+    /// zoom plein. Les archers restent lisibles, les retardataires sortent du champ -
+    /// ils ne meurent pas pour autant, mais ils courent sans se voir.
     ///
-    /// **Sans le mur, elle cadre TOUT LE MONDE**, en dezoomant jusqu'a un plancher.
-    /// C'est le prix a payer pour ne pousser personne : les archers retrecissent quand
-    /// le groupe s'etire.
+    /// <b>Cadrer tout le monde</b> : la camera prend la boite qui contient tous les
+    /// coureurs et dezoome jusqu'a ce qu'elle y tienne. Personne n'est perdu de vue, au
+    /// prix d'archers qui retrecissent quand le groupe s'etire.
+    ///
+    /// Sur un circuit, "cadrer tout le monde" a une limite qu'une ligne droite n'avait
+    /// pas : deux coureurs a l'oppose de l'anneau ne se rapprochent JAMAIS. Le dezoom
+    /// s'arrete alors sur le circuit entier, ce qui est exactement la bonne reponse -
+    /// une vue de dessus ou l'on voit qui mene.
     /// </summary>
     private void Camera(Level level)
     {
-      float targetZoom = FitZoom;
+      float targetZoom = zoom;
       float targetX = camX;
+      float targetY = camY;
 
-      if (!RoundStarted)
+      bool follow = TFModFortRiseRaceModule.Settings.RaceFollowLeader;
+
+      if (Box(out float minX, out float minY, out float maxX, out float maxY, follow))
       {
-        targetX = 0f;
-      }
-      else if (Bounds(out float first, out float last))
-      {
-        if (wall != null)
+        if (follow)
         {
-          float visible = WinW / targetZoom;
-
-          // Le meneur DOIT etre visible ; le dernier, tant qu'on peut. Le maximum des
-          // deux contraintes donne exactement cela : la camera se cale sur le dernier
-          // et n'est poussee que par le premier.
-          targetX = Math.Max(last - visible + EDGE_MARGIN, first - EDGE_MARGIN);
+          targetZoom = 1f;
         }
         else
         {
-          float spread = last - first + 2f * GROUP_MARGIN;
-          targetZoom = MathHelper.Clamp(Math.Min(targetZoom, WinW / Math.Max(1f, spread)),
-              MIN_ZOOM, 1f);
+          float spreadX = maxX - minX + 2f * GROUP_MARGIN;
+          float spreadY = maxY - minY + 2f * GROUP_MARGIN;
 
-          float visible = WinW / targetZoom;
-          targetX = (first + last) / 2f - visible / 2f;
+          targetZoom = MathHelper.Clamp(
+              Math.Min(WinW / Math.Max(1f, spreadX), WinH / Math.Max(1f, spreadY)),
+              FitZoom, 1f);
         }
+
+        float visibleX = WinW / targetZoom;
+        float visibleY = WinH / targetZoom;
+
+        targetX = (minX + maxX) / 2f - visibleX / 2f;
+        targetY = (minY + maxY) / 2f - visibleY / 2f;
       }
 
       zoom = Calc.Approach(zoom, targetZoom, ZOOM_SPEED * Engine.TimeMult);
 
-      float window = WinW / zoom;
-      targetX = MathHelper.Clamp(targetX, 0f, Math.Max(0f, plan.WidthPixels - window));
+      float windowX = WinW / zoom;
+      float windowY = WinH / zoom;
 
-      // Avec le mur, la camera ne revient JAMAIS en arriere : le terrain deja parcouru
-      // est derriere le mur, donc perdu, et le montrer a nouveau serait mentir.
-      if (wall != null && targetX < camX)
-      {
-        targetX = camX;
-      }
+      targetX = MathHelper.Clamp(targetX, 0f, Math.Max(0f, plan.WidthPixels - windowX));
+      targetY = MathHelper.Clamp(targetY, 0f, Math.Max(0f, plan.HeightPixels - windowY));
 
       camX = Calc.Approach(camX, targetX, CAM_SPEED * Engine.TimeMult);
-      camY = CameraY(zoom);
+      camY = Calc.Approach(camY, targetY, CAM_SPEED * Engine.TimeMult);
 
       level.Camera.Zoom = zoom;
       level.Camera.Position = new Vector2(camX, camY);
@@ -552,22 +606,25 @@ namespace TFModFortRiseRace
       // echouer le test sans deplacer la vue : elle est castee en entier dans la
       // matrice de la camera.
       level.Camera.Origin = new Vector2(0.0001f, 0f);
-
-      if (wall != null)
-      {
-        wall.Edge = camX + WALL_LAG;
-      }
     }
 
-    /// <summary>Abscisses extremes des coureurs encore en piste.</summary>
-    private bool Bounds(out float first, out float last)
+    /// <summary>
+    /// La boite des coureurs a suivre : tous, ou le seul meneur.
+    /// </summary>
+    private bool Box(out float minX, out float minY, out float maxX, out float maxY,
+        bool leaderOnly)
     {
-      first = float.MaxValue;
-      last = float.MinValue;
+      minX = float.MaxValue;
+      minY = float.MaxValue;
+      maxX = float.MinValue;
+      maxY = float.MinValue;
 
-      for (int i = 0; i < lane.Length; i++)
+      Player leader = null;
+      float best = float.MinValue;
+
+      for (int i = 0; i < racing.Length; i++)
       {
-        if (lane[i] < 0 || rank[i] > 0)
+        if (!racing[i] || rank[i] > 0)
         {
           continue;
         }
@@ -579,11 +636,38 @@ namespace TFModFortRiseRace
           continue;
         }
 
-        first = Math.Min(first, player.X);
-        last = Math.Max(last, player.X);
+        if (leaderOnly)
+        {
+          float progress = Progress(i);
+
+          if (progress > best)
+          {
+            best = progress;
+            leader = player;
+          }
+
+          continue;
+        }
+
+        minX = Math.Min(minX, player.X);
+        maxX = Math.Max(maxX, player.X);
+        minY = Math.Min(minY, player.Y);
+        maxY = Math.Max(maxY, player.Y);
       }
 
-      return last > float.MinValue;
+      if (leaderOnly)
+      {
+        if (leader == null)
+        {
+          return false;
+        }
+
+        minX = maxX = leader.X;
+        minY = maxY = leader.Y;
+        return true;
+      }
+
+      return maxX > float.MinValue;
     }
   }
 }

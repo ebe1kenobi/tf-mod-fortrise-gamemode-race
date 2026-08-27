@@ -1,329 +1,461 @@
 using System;
+using System.Collections.Generic;
 using System.Text;
+using Microsoft.Xna.Framework;
 using Monocle;
 
 namespace TFModFortRiseRace
 {
   /// <summary>
-  /// La piste : des couloirs paralleles, un par archer, et les memes obstacles dans
-  /// chacun.
+  /// La piste : un CIRCUIT ferme, partage par tous les coureurs.
   ///
-  /// **Les couloirs sont IDENTIQUES, et c'est ce qui fait la course.** Un terrain tire
-  /// au hasard par couloir donnerait a l'un un mur de trois cases la ou l'autre a du
-  /// plat : le vainqueur serait celui qui a eu de la chance, et personne ne pourrait
-  /// dire qu'il a mieux joue. Le trace est donc calcule UNE fois, puis recopie.
+  /// <b>Les couloirs etanches ont disparu, et c'est un changement de nature.</b> Un
+  /// couloir par archer garantissait l'equite au prix de la course elle-meme : on
+  /// courait cote a cote sans jamais se croiser, chacun sur son rail. Ici il n'y a
+  /// qu'un espace, et se doubler veut dire choisir un passage que l'autre n'a pas pris.
   ///
-  /// **Ils sont separes par de la pierre pleine.** Deux couloirs qui communiquent, ce
-  /// n'est plus une course mais un versus etale en longueur - et surtout, un archer
-  /// tombe chez le voisin ne saurait plus quelle ligne il court.
+  /// <b>Un anneau plutot qu'une ligne droite.</b> Une ligne a une fin, donc une longueur
+  /// a regler et une camera qui finit par abandonner les derniers ; un anneau se
+  /// reparcourt, ce qui donne les TOURS, et ramene toujours les coureurs les uns vers
+  /// les autres. Les deux montants verticaux sont ce qui rend le grappin necessaire :
+  /// sans lui on les monte a la peine, avec lui on les avale.
   ///
-  /// **La hauteur d'un couloir depend du nombre de coureurs.** L'ecran fait toujours
-  /// 240 pixels ; a huit, des couloirs confortables demanderaient un dezoom ou l'archer
-  /// ne serait plus qu'une tache. On rend donc les couloirs plus bas quand ils sont
-  /// nombreux, ce qui garde les archers lisibles au prix d'un plafond plus proche - un
-  /// changement de jeu, mais un jeu qu'on voit.
+  /// <b>Le trace est le meme pour tout le monde, il n'a donc plus a etre recopie.</b>
+  /// L'ancienne question - "le meme obstacle dans chaque couloir ?" - ne se pose plus :
+  /// il n'y a qu'un couloir, et il est a tout le monde.
   /// </summary>
   public static class RaceTrack
   {
     /// <summary>Cote d'une case, en pixels. C'est la grille du jeu.</summary>
     public const int CELL = 10;
 
-    /// <summary>Colonnes d'un "ecran" de longueur. C'est l'unite du reglage.</summary>
+    /// <summary>Colonnes d'un "ecran" de largeur. C'est l'unite du reglage.</summary>
     public const int SCREEN_COLS = 32;
 
-    /// <summary>Colonnes de plat au depart, avant le premier obstacle.</summary>
-    private const int START_RUN = 5;
+    /// <summary>Rangees d'un "ecran" de hauteur.</summary>
+    public const int SCREEN_ROWS = 24;
 
-    /// <summary>Colonnes de plat a l'arrivee, apres le dernier obstacle.</summary>
-    private const int FINISH_RUN = 9;
+    /// <summary>Ce qu'on pose dans le couloir pour gener sans bloquer.</summary>
+    public enum HazardKind
+    {
+      /// <summary>De la boue : on y avance au ralenti.</summary>
+      Mud,
+
+      /// <summary>Des braises : elles brulent et font sauter malgre soi.</summary>
+      Coals,
+
+      /// <summary>Une boule a pointes qui balaie le couloir.</summary>
+      Ball,
+    }
+
+    /// <summary>Un piege pose sur le circuit, tel que le niveau l'ecrira.</summary>
+    public class Hazard
+    {
+      public HazardKind Kind;
+
+      /// <summary>Coin haut-gauche, en pixels.</summary>
+      public int X;
+      public int Y;
+
+      /// <summary>Largeur en pixels, pour les bandes au sol.</summary>
+      public int Width;
+
+      /// <summary>Point d'accroche, en pixels, pour la boule.</summary>
+      public int PivotX;
+      public int PivotY;
+    }
 
     /// <summary>Le trace d'une course, tel que le niveau et la manche le lisent.</summary>
     public class Plan
     {
-      /// <summary>Couloirs, donc coureurs.</summary>
-      public int Lanes;
-
       public int Columns;
       public int Rows;
 
-      /// <summary>Rangees jouables d'un couloir, plafond et sol exclus.</summary>
-      public int Interior;
+      /// <summary>Epaisseur du couloir de l'anneau, en cases.</summary>
+      public int Thickness;
 
       /// <summary>Cases pleines. Indexation [rangee][colonne].</summary>
       public bool[][] Solids;
 
-      /// <summary>Colonne de la ligne d'arrivee.</summary>
+      public readonly List<Hazard> Hazards = new List<Hazard>();
+
+      /// <summary>Colonne de la ligne d'arrivee, sur la ligne droite du BAS.</summary>
       public int FinishColumn;
+
+      /// <summary>Colonne du poste de controle, sur la ligne droite du HAUT.</summary>
+      public int CheckColumn;
 
       public int WidthPixels => Columns * CELL;
       public int HeightPixels => Rows * CELL;
 
-      /// <summary>Rangee du SOL d'un couloir (la premiere rangee pleine sous lui).</summary>
-      public int FloorRow(int lane)
+      /// <summary>Rangee du sol de la ligne droite du bas (premiere case pleine).</summary>
+      public int BottomFloorRow => Rows - 1;
+
+      /// <summary>Rangee du sol de la ligne droite du haut : le dessus du bloc central.</summary>
+      public int TopFloorRow => 1 + Thickness;
+
+      /// <summary>
+      /// Ou les coureurs se placent : sur le sol du bas, JUSTE AVANT la ligne.
+      ///
+      /// Avant et non apres : la course commence en franchissant la ligne, et l'on veut
+      /// que le premier franchissement soit celui du depart - pas un tour vole.
+      /// </summary>
+      public Vector2 StartAt(int index, int total)
       {
-        return 1 + (lane + 1) * (Interior + 1) - 1;
+        // Etales sur quelques cases, tous a la meme distance de la ligne a une case
+        // pres : la position de depart ne doit avantager personne de facon lisible.
+        int spread = Math.Max(1, total);
+        int column = FinishColumn - 3 - index % spread;
+
+        if (column < Thickness + 2)
+        {
+          column = Thickness + 2;
+        }
+
+        return new Vector2(column * CELL + CELL / 2f, (BottomFloorRow - 1) * CELL + CELL - 1f);
       }
 
-      /// <summary>Premiere rangee jouable d'un couloir, celle sous le plafond.</summary>
-      public int CeilingRow(int lane)
-      {
-        return FloorRow(lane) - Interior;
-      }
+      /// <summary>Le milieu du couloir du bas, en pixels : la hauteur de la ligne.</summary>
+      public float BottomLaneMiddle => (Rows - 1 - Thickness / 2f) * CELL;
 
-      /// <summary>Le haut de la case ou l'archer se pose au depart, en pixels.</summary>
-      public float SpawnY(int lane)
-      {
-        return (FloorRow(lane) - 1) * CELL;
-      }
+      public float TopLaneMiddle => (1 + Thickness / 2f) * CELL;
 
-      public float SpawnX()
+      /// <summary>Hauteur d'un couloir, en pixels.</summary>
+      public float LaneHeight => Thickness * CELL;
+
+      /// <summary>Vrai si cette case appartient au couloir de l'anneau.</summary>
+      public bool InLane(int row, int column)
       {
-        return (START_RUN - 2) * CELL + CELL / 2f;
+        if (row < 1 || column < 1 || row > Rows - 2 || column > Columns - 2)
+        {
+          return false;
+        }
+
+        return row < 1 + Thickness
+            || row >= Rows - 1 - Thickness
+            || column < 1 + Thickness
+            || column >= Columns - 1 - Thickness;
       }
     }
 
     /// <summary>
-    /// Rangees jouables d'un couloir selon le nombre de coureurs.
-    ///
-    /// A deux, on peut s'offrir dix rangees : c'est presque une salle du jeu, et les
-    /// sauts y sont ceux qu'on connait. Au-dela, chaque coureur ajoute sa bande a la
-    /// hauteur totale, et la hauteur totale est ce qu'il faut faire tenir dans 240
-    /// pixels. Cinq rangees - cinquante pixels - restent au-dessus de la hauteur d'un
-    /// saut simple, donc le couloir se franchit toujours ; il ne pardonne juste plus
-    /// les sauts inutiles.
+    /// Construit le circuit.
     /// </summary>
-    private static int InteriorFor(int lanes)
+    /// <param name="widthScreens">Largeur de l'anneau, en ecrans.</param>
+    /// <param name="heightScreens">Hauteur de l'anneau, en ecrans.</param>
+    /// <param name="thickness">Epaisseur du couloir, en cases.</param>
+    /// <param name="density">Densite des obstacles et des pieges, de 0 a 10.</param>
+    public static Plan Build(int widthScreens, int heightScreens, int thickness, int density)
     {
-      if (lanes <= 2)
-      {
-        return 10;
-      }
-
-      if (lanes == 3)
-      {
-        return 8;
-      }
-
-      if (lanes == 4)
-      {
-        return 6;
-      }
-
-      return 5;
-    }
-
-    public static Plan Build(int lanes, int lengthScreens, int density, bool identical)
-    {
-      lanes = Math.Max(1, Math.Min(8, lanes));
-      lengthScreens = Math.Max(2, Math.Min(20, lengthScreens));
-
-      int interior = InteriorFor(lanes);
+      widthScreens = Math.Max(2, Math.Min(12, widthScreens));
+      heightScreens = Math.Max(2, Math.Min(8, heightScreens));
 
       var plan = new Plan
       {
-        Lanes = lanes,
-        Interior = interior,
-        Columns = lengthScreens * SCREEN_COLS,
-        // Un plafond en haut, puis pour chaque couloir ses rangees jouables et la
-        // pierre qui le separe du suivant. La derniere separation est le sol du niveau.
-        Rows = 1 + lanes * (interior + 1)
+        Columns = widthScreens * SCREEN_COLS,
+        Rows = heightScreens * SCREEN_ROWS,
       };
 
-      plan.FinishColumn = plan.Columns - FINISH_RUN;
+      // L'epaisseur doit laisser un bloc central : deux couloirs qui se rejoignent au
+      // milieu ne feraient plus un anneau mais une salle.
+      int maxThickness = Math.Min(plan.Columns, plan.Rows) / 2 - 4;
+      plan.Thickness = Math.Max(6, Math.Min(thickness, maxThickness));
 
       plan.Solids = NewGrid(plan.Rows, plan.Columns);
 
-      // Le cadre : tout est plein, puis on creuse les couloirs. Partir du plein plutot
-      // que du vide garantit qu'aucune rangee de separation ne sera oubliee, et qu'un
-      // archer ne peut pas sortir de la piste par un bord qu'on aurait manque.
+      // On part du PLEIN et l'on creuse. Ainsi aucun bord ne peut etre oublie : tout ce
+      // qui n'a pas ete creuse est un mur, y compris le pourtour et le bloc central.
       Fill(plan.Solids, true);
+      CarveRing(plan);
 
-      bool[][] pattern = Pattern(plan, density);
+      // La ligne d'arrivee au quart de la ligne droite du bas, le poste de controle a
+      // l'oppose. Ils doivent etre EN FACE l'un de l'autre : c'est ce qui garantit qu'un
+      // tour compte un vrai tour, et non un aller-retour devant la ligne.
+      plan.FinishColumn = plan.Columns / 4;
+      plan.CheckColumn = plan.Columns - plan.Columns / 4;
 
-      for (int lane = 0; lane < lanes; lane++)
-      {
-        bool[][] source = identical ? pattern : Pattern(plan, density);
-        Carve(plan, lane, source);
-      }
+      Routes(plan, density);
+      Ladders(plan);
+      Hazards(plan, density);
 
       return plan;
     }
 
-    /// <summary>
-    /// Creuse un couloir et y pose les obstacles du trace.
-    ///
-    /// Le trace est donne en coordonnees LOCALES au couloir (rangee 0 = juste sous le
-    /// plafond) : c'est ce qui permet de le calculer une fois pour des couloirs qui ne
-    /// sont pas a la meme hauteur.
-    /// </summary>
-    private static void Carve(Plan plan, int lane, bool[][] pattern)
+    // ------------------------------------------------------------------
+    // La geometrie
+    // ------------------------------------------------------------------
+
+    private static void CarveRing(Plan plan)
     {
-      int top = plan.CeilingRow(lane);
-
-      for (int row = 0; row < plan.Interior; row++)
+      for (int row = 0; row < plan.Rows; row++)
       {
-        for (int col = 1; col < plan.Columns - 1; col++)
+        for (int col = 0; col < plan.Columns; col++)
         {
-          plan.Solids[top + row][col] = pattern[row][col];
-        }
-      }
-    }
-
-    /// <summary>
-    /// Le trace d'un couloir : du plat, puis un obstacle, puis du plat.
-    ///
-    /// **Aucun trou dans le sol.** Le sol d'un couloir est le plafond du suivant : le
-    /// percer ferait tomber un coureur chez son voisin. Tous les obstacles sont donc
-    /// des choses a franchir - de la pierre qui monte, de la pierre qui descend, un mur
-    /// perce - et jamais du vide.
-    ///
-    /// **Ils laissent toujours un passage.** Chaque forme est construite pour qu'il
-    /// reste au moins deux rangees libres quelque part dans la colonne : une course
-    /// dont un couloir se bouche n'a pas de vainqueur, elle a une panne.
-    /// </summary>
-    private static bool[][] Pattern(Plan plan, int density)
-    {
-      bool[][] cells = NewGrid(plan.Interior, plan.Columns);
-
-      // Ecart entre deux obstacles. Une densite haute rapproche les obstacles ; on
-      // garde un plancher de deux colonnes pour ne jamais coller deux formes l'une
-      // contre l'autre, ce qui les rendrait infranchissables ensemble.
-      int gapMin = Math.Max(2, 12 - density);
-      int gapMax = gapMin + 6;
-
-      int x = START_RUN;
-
-      while (x < plan.FinishColumn - 4)
-      {
-        x += Calc.Random.Range(gapMin, gapMax + 1);
-
-        if (x >= plan.FinishColumn - 4)
-        {
-          break;
-        }
-
-        x += Obstacle(cells, plan.Interior, x, plan.FinishColumn - 4);
-      }
-
-      return cells;
-    }
-
-    /// <summary>Pose une forme et rend le nombre de colonnes qu'elle occupe.</summary>
-    private static int Obstacle(bool[][] cells, int interior, int x, int limit)
-    {
-      switch (Calc.Random.Next(4))
-      {
-        case 0:
-          return Block(cells, interior, x, limit);
-        case 1:
-          return Overhang(cells, interior, x, limit);
-        case 2:
-          return Gate(cells, interior, x, limit);
-        default:
-          return Stairs(cells, interior, x, limit);
-      }
-    }
-
-    /// <summary>
-    /// Un bloc pose au sol : on saute par-dessus.
-    ///
-    /// **Il fait presque toujours une seule case.** Un archer de TowerFall saute dix-sept
-    /// pixels, pas davantage : des deux cases, il ne monte plus qu'en se servant du mur,
-    /// ce qui coute une seconde a chaque fois. Une piste faite de marches de deux cases
-    /// ne se courrait pas, elle s'escaladerait. Les blocs hauts restent donc rares, et
-    /// c'est ce qui leur donne leur poids quand ils arrivent.
-    /// </summary>
-    private static int Block(bool[][] cells, int interior, int x, int limit)
-    {
-      int width = Calc.Random.Range(1, 3);
-      int height = Calc.Random.Next(5) == 0 ? Calc.Random.Range(2, 4) : 1;
-
-      height = Math.Min(height, Math.Max(1, interior - 2));
-
-      for (int col = x; col < x + width && col < limit; col++)
-      {
-        for (int row = interior - height; row < interior; row++)
-        {
-          cells[row][col] = true;
-        }
-      }
-
-      return width;
-    }
-
-    /// <summary>
-    /// De la pierre qui pend du plafond : on passe dessous, donc on ne saute pas.
-    ///
-    /// Elle laisse deux rangees libres au sol. C'est la hauteur d'un archer debout, et
-    /// c'est volontaire : le passage est possible en courant, et seulement en courant.
-    /// </summary>
-    private static int Overhang(bool[][] cells, int interior, int x, int limit)
-    {
-      int width = Calc.Random.Range(2, 5);
-      int height = Math.Max(1, interior - 2);
-
-      for (int col = x; col < x + width && col < limit; col++)
-      {
-        for (int row = 0; row < height; row++)
-        {
-          cells[row][col] = true;
-        }
-      }
-
-      return width;
-    }
-
-    /// <summary>
-    /// Un mur perce d'une ouverture de deux rangees : il faut viser son saut.
-    ///
-    /// **L'ouverture est posee juste au-dessus d'une marche basse, jamais en hauteur.**
-    /// Une ouverture au milieu du mur serait belle a regarder et infranchissable a
-    /// jouer : la marche sous elle ferait quatre cases, et l'on ne monte quatre cases
-    /// qu'au saut de mur - or un mur d'une seule colonne ne se remonte pas. La forme
-    /// suit donc ce que l'archer sait faire, et pas l'inverse.
-    /// </summary>
-    private static int Gate(bool[][] cells, int interior, int x, int limit)
-    {
-      int width = Calc.Random.Range(1, 3);
-      int step = Math.Min(Calc.Random.Next(3) == 0 ? 2 : 1, Math.Max(1, interior - 3));
-
-      for (int col = x; col < x + width && col < limit; col++)
-      {
-        for (int row = 0; row < interior; row++)
-        {
-          // Plein partout sauf les deux rangees juste au-dessus de la marche.
-          cells[row][col] = row < interior - step - 2 || row >= interior - step;
-        }
-      }
-
-      return width;
-    }
-
-    /// <summary>Un escalier qui monte : trois marches, trois appuis.</summary>
-    private static int Stairs(bool[][] cells, int interior, int x, int limit)
-    {
-      int steps = Calc.Random.Range(2, 4);
-
-      for (int i = 0; i < steps; i++)
-      {
-        int col = x + i;
-
-        if (col >= limit)
-        {
-          break;
-        }
-
-        for (int row = interior - 1 - i; row < interior; row++)
-        {
-          if (row >= 0)
+          if (plan.InLane(row, col))
           {
-            cells[row][col] = true;
+            plan.Solids[row][col] = false;
           }
         }
       }
-
-      return steps;
     }
+
+    /// <summary>
+    /// Pose des ilots dans les lignes droites : ce sont eux, les "plusieurs passages".
+    ///
+    /// Un ilot flottant coupe le couloir en deux : on passe dessous en courant, ou
+    /// dessus en sautant - et le dessus est plus court quand il enchaine, plus long
+    /// quand il se termine en cul-de-sac. C'est la seule facon de doubler quelqu'un qui
+    /// occupe deja le sol, et cela suffit a rendre la trajectoire interessante sans
+    /// qu'aucun chemin ne soit marque comme le bon.
+    ///
+    /// <b>Rien ne barre jamais toute la hauteur.</b> Un couloir bouche n'est pas un
+    /// obstacle, c'est une panne : la course s'arrete et personne ne gagne.
+    /// </summary>
+    private static void Routes(Plan plan, int density)
+    {
+      int step = Math.Max(8, 26 - density * 2);
+
+      // --- Ligne droite du bas ---
+      BuildRun(plan, density, step,
+          plan.Rows - 1 - plan.Thickness, plan.Rows - 2,
+          plan.Thickness + 2, plan.Columns - plan.Thickness - 3);
+
+      // --- Ligne droite du haut ---
+      BuildRun(plan, density, step,
+          1, plan.Thickness,
+          plan.Thickness + 2, plan.Columns - plan.Thickness - 3);
+    }
+
+    /// <summary>Ilots et marches d'une ligne droite horizontale.</summary>
+    private static void BuildRun(Plan plan, int density, int step,
+        int topRow, int bottomRow, int fromCol, int toCol)
+    {
+      int col = fromCol + step;
+
+      while (col < toCol - 6)
+      {
+        int width = Calc.Random.Range(4, 10);
+
+        if (col + width >= toCol)
+        {
+          break;
+        }
+
+        switch (Calc.Random.Next(3))
+        {
+          case 0:
+            // Un ilot a mi-hauteur : dessous ou dessus, au choix.
+            Slab(plan, topRow + (bottomRow - topRow) / 2, col, width);
+            break;
+
+          case 1:
+            // Une marche au sol : on la saute, ou l'on prend la voie haute si un ilot
+            // proche la rend accessible.
+            Slab(plan, bottomRow, col, width);
+            Slab(plan, bottomRow - 1, col + 1, Math.Max(1, width - 2));
+            break;
+
+          default:
+            // Une avancee depuis le plafond : elle force au sol, donc dans la boue et
+            // les braises qu'on y a posees.
+            Slab(plan, topRow, col, width);
+            Slab(plan, topRow + 1, col + 1, Math.Max(1, width - 2));
+            break;
+        }
+
+        col += width + step;
+      }
+    }
+
+    /// <summary>Une dalle pleine d'une rangee, bornee a la grille.</summary>
+    private static void Slab(Plan plan, int row, int col, int width)
+    {
+      if (row < 1 || row > plan.Rows - 2)
+      {
+        return;
+      }
+
+      for (int x = col; x < col + width; x++)
+      {
+        if (x >= 1 && x <= plan.Columns - 2)
+        {
+          plan.Solids[row][x] = true;
+        }
+      }
+    }
+
+    /// <summary>
+    /// Des prises dans les montants verticaux.
+    ///
+    /// <b>Sans elles, le circuit ne se boucle qu'au grappin</b>, et un joueur qui rate
+    /// son lancer reste au fond. Les prises sont donc l'escalier de secours : lent, sur,
+    /// toujours la. Le grappin reste la ligne rapide - c'est le rapport entre les deux
+    /// qui fait l'interet du montant, pas l'un ou l'autre.
+    ///
+    /// Elles alternent d'un cote a l'autre : on monte en zigzag, ce qui laisse la
+    /// diagonale libre pour le grappin.
+    /// </summary>
+    private static void Ladders(Plan plan)
+    {
+      int top = plan.Thickness + 2;
+      int bottom = plan.Rows - plan.Thickness - 3;
+
+      // Trois rangees d'ecart : c'est au-dessus d'un saut simple sur le papier, et
+      // atteignable en pratique parce que la prise suivante est decalee, donc abordee
+      // en course et non a l'arret.
+      const int Rise = 3;
+
+      int width = Math.Max(3, plan.Thickness / 3);
+      bool left = true;
+
+      for (int row = bottom; row > top; row -= Rise)
+      {
+        // Montant de gauche.
+        int startL = left ? 1 : 1 + plan.Thickness - width;
+        Slab(plan, row, startL, width);
+
+        // Montant de droite, decale en sens inverse : les deux montants ne se montent
+        // pas de la meme facon, et l'on ne fait pas deux fois le meme geste par tour.
+        int startR = left ? plan.Columns - 1 - width : plan.Columns - 1 - plan.Thickness;
+        Slab(plan, row, startR, width);
+
+        left = !left;
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // Les pieges
+    // ------------------------------------------------------------------
+
+    /// <summary>
+    /// Boue, braises et boules a pointes, dans les lignes droites.
+    ///
+    /// <b>Ils genent, ils ne tuent pas</b> - sauf la boule, qui est le seul vrai danger
+    /// et reste donc rare. C'est ce que demande une course : perdre du temps est une
+    /// punition qui se rattrape, mourir n'en est pas une, c'est la fin de la partie pour
+    /// celui qui la subit pendant que les autres continuent.
+    ///
+    /// Ils sont poses au SOL des lignes droites, la ou l'on court : les mettre dans les
+    /// montants reviendrait a punir la montee, qui est deja la partie difficile.
+    /// </summary>
+    private static void Hazards(Plan plan, int density)
+    {
+      if (density <= 0)
+      {
+        return;
+      }
+
+      int step = Math.Max(10, 34 - density * 3);
+
+      Strips(plan, step, plan.BottomFloorRow, plan.Thickness + 3, plan.Columns - plan.Thickness - 4);
+      Strips(plan, step, plan.TopFloorRow, plan.Thickness + 3, plan.Columns - plan.Thickness - 4);
+
+      Balls(plan, density);
+    }
+
+    /// <summary>Bandes de boue et de braises posees sur un sol.</summary>
+    private static void Strips(Plan plan, int step, int floorRow, int fromCol, int toCol)
+    {
+      int col = fromCol + step / 2;
+
+      while (col < toCol - 4)
+      {
+        int width = Calc.Random.Range(3, 7);
+
+        if (col + width >= toCol)
+        {
+          break;
+        }
+
+        // La bande doit reposer sur du plein sur toute sa longueur, sinon elle flotte
+        // au-dessus d'un ilot ou d'un trou et ne se comprend plus.
+        if (Grounded(plan, floorRow, col, width))
+        {
+          plan.Hazards.Add(new Hazard
+          {
+            // Deux tiers de boue, un tiers de braises : la boue ralentit et se traverse,
+            // les braises font perdre le controle. La seconde est plus punitive, elle
+            // est donc plus rare.
+            Kind = Calc.Random.Next(3) == 0 ? HazardKind.Coals : HazardKind.Mud,
+
+            // Posee SUR le sol : la case au-dessus de la premiere case pleine.
+            X = col * CELL,
+            Y = (floorRow - 1) * CELL + CELL,
+            Width = width * CELL,
+          });
+        }
+
+        col += width + step;
+      }
+    }
+
+    /// <summary>Le sol est-il plein, et le dessus libre, sur toute la bande ?</summary>
+    private static bool Grounded(Plan plan, int floorRow, int col, int width)
+    {
+      for (int x = col; x < col + width; x++)
+      {
+        if (x < 1 || x > plan.Columns - 2)
+        {
+          return false;
+        }
+
+        if (!plan.Solids[floorRow][x] || plan.Solids[floorRow - 1][x])
+        {
+          return false;
+        }
+      }
+
+      return true;
+    }
+
+    /// <summary>
+    /// Les boules a pointes, suspendues au plafond des lignes droites.
+    ///
+    /// Le point d'accroche est dans la pierre et la boule pend en dessous : c'est ainsi
+    /// que le jeu les declare, et le balancement vient de lui. On en pose peu - une
+    /// poignee sur tout le circuit - parce qu'elles sont le seul element qui puisse
+    /// arreter une course.
+    /// </summary>
+    private static void Balls(Plan plan, int density)
+    {
+      int count = density / 3;
+
+      if (count <= 0)
+      {
+        return;
+      }
+
+      int from = plan.Thickness + 6;
+      int to = plan.Columns - plan.Thickness - 7;
+
+      if (to <= from)
+      {
+        return;
+      }
+
+      for (int i = 0; i < count * 2; i++)
+      {
+        bool bottomRun = i % 2 == 0;
+
+        int col = Calc.Random.Range(from, to);
+
+        int pivotRow = bottomRun ? plan.Rows - 1 - plan.Thickness : 1;
+        int hangRow = pivotRow + Math.Max(3, plan.Thickness / 2);
+
+        plan.Hazards.Add(new Hazard
+        {
+          Kind = HazardKind.Ball,
+          X = col * CELL + CELL / 2,
+          Y = hangRow * CELL,
+          PivotX = col * CELL + CELL / 2,
+          PivotY = pivotRow * CELL,
+        });
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // Grilles
+    // ------------------------------------------------------------------
 
     private static bool[][] NewGrid(int rows, int columns)
     {
@@ -351,7 +483,7 @@ namespace TFModFortRiseRace
     /// <summary>
     /// La chaine de bits que le chargeur attend.
     ///
-    /// **Un retour de ligne par rangee, sans exception.** Calc.GetBitData ne change de
+    /// <b>Un retour de ligne par rangee, sans exception.</b> Calc.GetBitData ne change de
     /// rangee que sur un '\n' : sans eux, tout le niveau tient sur la premiere ligne et
     /// la lecture deborde de la grille. C'est le premier piege de tout niveau engendre,
     /// et il ne se voit qu'a l'execution.

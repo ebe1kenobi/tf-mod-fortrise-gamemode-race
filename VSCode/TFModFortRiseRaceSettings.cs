@@ -5,39 +5,62 @@ namespace TFModFortRiseRace
   /// <summary>
   /// Les reglages de la course.
   ///
-  /// Ils sont peu nombreux, et volontairement : la longueur et la densite suffisent a
-  /// couvrir toute la gamme, de la course de trente secondes a la traversee. Le mur,
-  /// lui, n'est pas un detail de confort mais un CHOIX DE JEU - avec lui la camera suit
-  /// le meneur et les retardataires meurent ; sans lui elle cadre tout le monde et les
-  /// archers retrecissent. Il n'y a pas de bonne reponse, d'ou le reglage.
+  /// Ils decrivent une FORME - largeur, hauteur, epaisseur du couloir - plutot qu'une
+  /// difficulte. C'est le propre d'un circuit : sa geometrie est le jeu. Un anneau large
+  /// et fin se court a plat ; un anneau haut et epais devient une escalade ou le grappin
+  /// fait toute la difference.
+  ///
+  /// La camera, elle, n'est pas un confort mais un CHOIX DE JEU. Cadrer tout le monde
+  /// garde le groupe ensemble au prix d'archers qui retrecissent ; suivre le meneur
+  /// garde des archers lisibles au prix de laisser les autres hors champ. Il n'y a pas
+  /// de bonne reponse, d'ou le reglage.
   /// </summary>
   public class TFModFortRiseRaceSettings : ModuleSettings
   {
-    /// <summary>Longueur de la piste, en ecrans de trente-deux cases.</summary>
-    public int RaceLength { get; set; } = 10;
+    /// <summary>Largeur du circuit, en ecrans de trente-deux cases.</summary>
+    public int RaceWidth { get; set; } = 4;
 
-    /// <summary>Densite des obstacles, de zero (plat) a dix (encombre).</summary>
+    /// <summary>Hauteur du circuit, en ecrans de vingt-quatre rangees.</summary>
+    public int RaceHeight { get; set; } = 3;
+
+    /// <summary>Epaisseur du couloir de l'anneau, en cases.</summary>
+    public int RaceThickness { get; set; } = 14;
+
+    /// <summary>Densite des obstacles et des pieges, de zero (nu) a dix (encombre).</summary>
     public int RaceDensity { get; set; } = 5;
 
-    /// <summary>Le meme trace pour tous les couloirs.</summary>
-    public bool RaceIdenticalLanes { get; set; } = true;
+    /// <summary>
+    /// Tours a boucler pour gagner.
+    ///
+    /// Un par defaut : c'est la course la plus courte qui ait un sens, et celle qu'on
+    /// veut pour decouvrir un circuit. Les tours suivants ne changent pas le trace, ils
+    /// changent la strategie - on apprend le circuit au premier et on l'attaque au
+    /// second.
+    /// </summary>
+    public int RaceLaps { get; set; } = 1;
 
-    /// <summary>Le mur qui suit la camera et ecrase les retardataires.</summary>
-    public bool RaceWall { get; set; } = true;
+    /// <summary>La camera colle au meneur, plutot que de cadrer tout le monde.</summary>
+    public bool RaceFollowLeader { get; set; } = false;
 
     public override void Create(ISettingsCreate settings)
     {
-      settings.CreateNumber("track length (screens)", RaceLength,
-          (x) => { RaceLength = x; TFModFortRiseRaceModule.SaveSettingsNow(); }, 2, 20);
+      settings.CreateNumber("ring width (screens)", RaceWidth,
+          (x) => { RaceWidth = x; TFModFortRiseRaceModule.SaveSettingsNow(); }, 2, 12);
+
+      settings.CreateNumber("ring height (screens)", RaceHeight,
+          (x) => { RaceHeight = x; TFModFortRiseRaceModule.SaveSettingsNow(); }, 2, 8);
+
+      settings.CreateNumber("lane thickness (cells)", RaceThickness,
+          (x) => { RaceThickness = x; TFModFortRiseRaceModule.SaveSettingsNow(); }, 6, 24);
 
       settings.CreateNumber("obstacle density", RaceDensity,
           (x) => { RaceDensity = x; TFModFortRiseRaceModule.SaveSettingsNow(); }, 0, 10);
 
-      settings.CreateOnOff("identical lanes", RaceIdenticalLanes,
-          (x) => { RaceIdenticalLanes = x; TFModFortRiseRaceModule.SaveSettingsNow(); });
+      settings.CreateNumber("laps", RaceLaps,
+          (x) => { RaceLaps = x; TFModFortRiseRaceModule.SaveSettingsNow(); }, 1, 20);
 
-      settings.CreateOnOff("chasing wall", RaceWall,
-          (x) => { RaceWall = x; TFModFortRiseRaceModule.SaveSettingsNow(); });
+      settings.CreateOnOff("camera follows the leader", RaceFollowLeader,
+          (x) => { RaceFollowLeader = x; TFModFortRiseRaceModule.SaveSettingsNow(); });
     }
   }
 }
