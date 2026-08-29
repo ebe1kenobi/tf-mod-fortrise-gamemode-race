@@ -35,6 +35,15 @@ namespace TFModFortRiseRace
     /// <summary>Rangees d'un "ecran" de hauteur.</summary>
     public const int SCREEN_ROWS = 24;
 
+    /// <summary>
+    /// Pixels entre la position d'un archer et ses PIEDS.
+    ///
+    /// Son collider est <c>WrapHitbox(8, 14, -4, -6)</c> : la boite s'etend de Y-6 a
+    /// Y+8. Poser un archer "sur" une case en lui donnant l'ordonnee de cette case
+    /// l'enfonce donc de huit pixels dans ce qu'il y a en dessous.
+    /// </summary>
+    public const int FEET = 8;
+
     /// <summary>Ce qu'on pose dans le couloir pour gener sans bloquer.</summary>
     public enum HazardKind
     {
@@ -125,11 +134,20 @@ namespace TFModFortRiseRace
         }
 
         // Le sol du couloir du haut est le DESSUS du bloc central ; celui du bas est le
-        // mur d'enceinte. Dans les deux cas on se pose sur la derniere case libre
-        // au-dessus de la premiere case pleine.
+        // mur d'enceinte.
         int floorRow = StartOnTop ? TopFloorRow : BottomFloorRow;
 
-        return new Vector2(column * CELL + CELL / 2f, (floorRow - 1) * CELL + CELL - 1f);
+        // **La position d'un archer n'est PAS a ses pieds**, et c'est ce qui l'enfoncait
+        // dans le sol. Son collider est WrapHitbox(8, 14, -4, -6) : la boite va de Y-6 a
+        // Y+8, donc les pieds sont HUIT pixels sous la position. Pose sur la derniere
+        // case libre, l'archer avait les pieds une case plus bas - dans la pierre.
+        //
+        // C'est aussi l'explication du fameux -8. Quand le jeu trouvait l'archer dans le
+        // solide, son secours calait la boite sur le sommet du solide touche ; ce solide
+        // etant LevelTiles, qui couvre tout le circuit, ce sommet valait zero - et la
+        // position devenait 0 - 8. Le nombre ne sortait de nulle part : c'etait
+        // exactement le decalage de la boite.
+        return new Vector2(column * CELL + CELL / 2f, floorRow * CELL - FEET);
       }
 
       /// <summary>Le milieu du couloir du bas, en pixels : la hauteur de la ligne.</summary>

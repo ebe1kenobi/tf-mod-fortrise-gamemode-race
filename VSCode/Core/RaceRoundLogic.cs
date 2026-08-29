@@ -374,8 +374,13 @@ namespace TFModFortRiseRace
       {
         var at = new Vector2(wanted.X, wanted.Y - step * RaceTrack.CELL);
 
-        if (!level.CollideCheck(at, GameTags.Solid)
-            && !level.CollideCheck(at - Vector2.UnitY * 8f, GameTags.Solid))
+        // On teste la BOITE et non un point : les pieds sont huit pixels sous la
+        // position, la tete six au-dessus. Un point libre entre les deux ne dit rien de
+        // ce que l'archer occupera vraiment - c'est ce qui laissait passer un depart les
+        // pieds dans la pierre.
+        if (!level.CollideCheck(at + Vector2.UnitY * RaceTrack.FEET, GameTags.Solid)
+            && !level.CollideCheck(at, GameTags.Solid)
+            && !level.CollideCheck(at - Vector2.UnitY * 6f, GameTags.Solid))
         {
           return at;
         }
