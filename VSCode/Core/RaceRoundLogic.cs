@@ -209,7 +209,6 @@ namespace TFModFortRiseRace
       // des grappins doit etre vide ICI, au debut, et pas seulement a la fin.
       RaceGrapple.Reset();
       RaceWrapPatches.Reset();
-      RacePlayerPatches.Watch();
 
       Level level = Session.CurrentLevel;
 
@@ -317,7 +316,8 @@ namespace TFModFortRiseRace
 
         racing[i] = true;
 
-        Vector2 at = plan.StartAt(count, total);
+        Vector2 at = Free(level, plan.StartAt(count, total));
+
         var racer = new Player(i, at, Allegiance.Neutral, Allegiance.Neutral,
             Session.GetPlayerInventory(i), Session.GetSpawnHatState(i), true, true, true);
 
@@ -333,6 +333,36 @@ namespace TFModFortRiseRace
       }
 
       return count;
+    }
+
+    /// <summary>
+    /// Le premier endroit libre au-dessus du point vise.
+    ///
+    /// <b>Filet de securite, et il en faut un ici.</b> La zone de depart est degagee a
+    /// la generation, mais si un jour elle ne l'etait pas, le prix ne serait pas une
+    /// gene : le jeu appelle <c>SpawnedInsideSolidCheck</c> a la fin de
+    /// <c>Player.Added</c> et fait <c>Bottom = solide.Top</c>. Le solide d'un circuit
+    /// engendre est <c>LevelTiles</c>, une seule entite qui le couvre en entier - son
+    /// sommet est l'ordonnee zero, et l'archer part a -8, hors de l'ecran, pour ne plus
+    /// bouger. Une case de trop dans le mauvais coin rend la course injouable sans rien
+    /// dire.
+    ///
+    /// On monte plutot qu'on ne descend : le sol est en dessous, la place est au-dessus.
+    /// </summary>
+    private static Vector2 Free(Level level, Vector2 wanted)
+    {
+      for (int step = 0; step < 12; step++)
+      {
+        var at = new Vector2(wanted.X, wanted.Y - step * RaceTrack.CELL);
+
+        if (!level.CollideCheck(at, GameTags.Solid)
+            && !level.CollideCheck(at - Vector2.UnitY * 8f, GameTags.Solid))
+        {
+          return at;
+        }
+      }
+
+      return wanted;
     }
 
     public override void OnRoundStart()

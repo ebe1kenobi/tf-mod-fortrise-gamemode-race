@@ -205,7 +205,60 @@ namespace TFModFortRiseRace
       Ladders(plan);
       Hazards(plan, density);
 
+      ClearStart(plan);
+
       return plan;
+    }
+
+    /// <summary>Colonnes gardees libres de part et d'autre de la ligne de depart.</summary>
+    private const int START_CLEAR = 14;
+
+    /// <summary>
+    /// Vide la zone de depart, et c'est la correction du defaut qui rendait les archers
+    /// introuvables.
+    ///
+    /// <b>Un archer pose DANS la pierre ne se fait pas pousser a cote : il se fait
+    /// teleporter en haut du niveau.</b> A la fin de <c>Player.Added</c>, le jeu appelle
+    /// <c>SpawnedInsideSolidCheck</c>, qui cherche le premier solide touche et fait
+    /// <c>Bottom = entity.Top</c>. Dans une salle ordinaire ce solide est un bloc, et
+    /// l'archer remonte de quelques pixels. Ici c'est <c>LevelTiles</c>, une seule entite
+    /// qui couvre le circuit ENTIER : son sommet est l'ordonnee zero, et l'archer se
+    /// retrouve a -8, hors de l'ecran, immobile - depuis n'importe quel depart, ce qui
+    /// est exactement ce que le releve montrait.
+    ///
+    /// Les obstacles commencaient une case apres la ligne de depart : la premiere forme
+    /// tiree tombait donc regulierement sur le premier coureur. On degage la zone une
+    /// fois tout pose, plutot que d'apprendre a chaque generateur ou ne pas ecrire -
+    /// c'est une seule regle au lieu de quatre, et elle ne peut pas etre oubliee.
+    /// </summary>
+    private static void ClearStart(Plan plan)
+    {
+      int from = plan.FinishColumn - START_CLEAR;
+      int to = plan.FinishColumn + 2;
+
+      int floor = plan.StartOnTop ? plan.TopFloorRow : plan.BottomFloorRow;
+
+      // Toute la hauteur du couloir de depart : un archer saute des la premiere image,
+      // et un plafond a deux cases le renverrait dans le meme piege.
+      int top = plan.StartOnTop ? 1 : floor - plan.Thickness;
+
+      for (int row = top; row < floor; row++)
+      {
+        for (int col = from; col <= to; col++)
+        {
+          if (row >= 1 && row <= plan.Rows - 2 && col >= 1 && col <= plan.Columns - 2)
+          {
+            plan.Solids[row][col] = false;
+          }
+        }
+      }
+
+      // Les pieges aussi : de la boue ou une boule a pointes sur la ligne de depart
+      // n'est pas un obstacle, c'est une sanction avant d'avoir joue.
+      float left = (from - 1) * CELL;
+      float right = (to + 2) * CELL;
+
+      plan.Hazards.RemoveAll(h => h.X + Math.Max(h.Width, CELL) >= left && h.X <= right);
     }
 
     // ------------------------------------------------------------------

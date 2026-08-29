@@ -58,12 +58,15 @@ namespace TFModFortRiseRace
     /// entierement dans les 240 premiers pixels - la hauteur d'un ecran, et celle de la
     /// grille que le jeu batit quand il ignore qu'on lui en a demande une plus grande.
     ///
-    /// S'ils s'y comportent normalement, la cause est bien la ; s'ils sautent aussi,
-    /// elle est ailleurs et il faudra chercher autre chose. Dans les deux cas, on
-    /// eteindra ensuite - la ligne d'arrivee est en bas, ce depart-ci ne fait pas une
-    /// course jouable.
+    /// L'essai a servi : depuis le haut comme depuis le bas, l'archer finissait a -8.
+    /// Meme destination depuis deux departs, ce qui a montre que ce n'etait pas un
+    /// deplacement mais une affectation - et de la, on a trouve
+    /// <c>SpawnedInsideSolidCheck</c>. L'interrupteur reste, eteint : il coute une ligne
+    /// et rend le meme service la prochaine fois.
+    ///
+    /// A garder eteint pour jouer : la ligne d'arrivee est en bas.
     /// </summary>
-    public bool RaceStartOnTop { get; set; } = true;
+    public bool RaceStartOnTop { get; set; } = false;
 
     public override void Create(ISettingsCreate settings)
     {
