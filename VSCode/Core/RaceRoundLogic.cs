@@ -241,10 +241,29 @@ namespace TFModFortRiseRace
       // ce que le jeu en fait. Une ligne par manche, plus cinq releves espaces d'une
       // seconde : de quoi trancher entre "mal places", "mal cadres" et "mal dessines"
       // sans avoir a deviner une quatrieme fois.
+      // **La GRILLE que le jeu a reellement batie**, et non celle qu'on lui a decrite.
+      // Le trace dit que les archers sont poses a 709 puis se retrouvent a -8 avant la
+      // premiere image, sans que le bouclage soit en cause. Il reste une possibilite
+      // qu'on n'a jamais verifiee : que la grille de collision fasse encore 32x24 - la
+      // taille codee en dur du jeu - auquel cas 709 est hors du monde, et tout ce qui
+      // suit est une consequence.
+      Monocle.Grid grid = level.Tiles?.Grid;
+
+      string built = grid != null
+          ? $"{grid.CellsX}x{grid.CellsY} cases de {grid.CellWidth:0}x{grid.CellHeight:0}"
+          : "AUCUNE";
+
+      bool solidAtStart = level.CollideCheck(start, GameTags.Solid);
+      bool solidBelow = level.CollideCheck(start + Vector2.UnitY * 2f, GameTags.Solid);
+
       Logger.Info($"[Race] pose : circuit {plan.WidthPixels}x{plan.HeightPixels}px, "
           + $"couloir {plan.Thickness}, ligne col {plan.FinishColumn}, "
           + $"depart {start.X:0},{start.Y:0} | camera {camX:0},{camY:0} zoom {zoom:0.00} "
           + $"| ecran {WinW:0}x{WinH:0}");
+
+      Logger.Info($"[Race] grille batie : {built} | depart dans le solide ? "
+          + $"{(solidAtStart ? "OUI" : "non")} | sol dessous ? {(solidBelow ? "oui" : "NON")}"
+          + $" | course active ? {(RaceRenderPatches.IsRaceActive() ? "oui" : "NON")}");
 
       probe = 0f;
       probes = 0;
@@ -463,7 +482,13 @@ namespace TFModFortRiseRace
         if (entity is Player player)
         {
           count++;
-          seen.Append($" P{player.PlayerIndex + 1}={player.X:0},{player.Y:0}");
+
+          // La vitesse et l'appui disent si l'archer TOMBE, s'il est POSE, ou s'il est
+          // simplement tenu la par quelque chose. Trois causes tres differentes, que la
+          // seule position ne distingue pas.
+          seen.Append($" P{player.PlayerIndex + 1}={player.X:0},{player.Y:0}")
+              .Append($"(vy={player.Speed.Y:0.0} sol={(player.OnGround ? "oui" : "non")}")
+              .Append($" etat={player.State})");
         }
       }
 
