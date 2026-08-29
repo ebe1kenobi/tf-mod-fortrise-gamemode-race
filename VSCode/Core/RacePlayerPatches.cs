@@ -1,6 +1,9 @@
 using System;
 using FortRise;
 using HarmonyLib;
+using Microsoft.Xna.Framework;
+using Monocle;
+using MonoMod.Utils;
 using TowerFall;
 
 namespace TFModFortRiseRace
@@ -37,6 +40,55 @@ namespace TFModFortRiseRace
       harmony.Patch(
           AccessTools.DeclaredMethod(typeof(Player), nameof(Player.HUDRender)),
           prefix: new HarmonyMethod(typeof(RacePlayerPatches), nameof(HUDRender_patch)));
+
+      // Le compteur de fleches n'a rien a compter ici : le carquois reste vide et l'arc
+      // sert au grappin. C'est ArrowHUD.Render qu'on saute, et non Player.HUDRender qui
+      // l'appelle : cette derniere tient en trois lignes, donc de celles que le JIT
+      // recopie dans son appelant - un patch pose dessus ne partirait pas toujours. Et
+      // la prendre en entier emporterait l'indicateur de joueur, qui lui doit rester.
+      harmony.Patch(
+          AccessTools.DeclaredMethod(typeof(ArrowHUD), nameof(ArrowHUD.Render)),
+          prefix: new HarmonyMethod(typeof(RacePlayerPatches), nameof(ArrowHUD_patch)));
+    }
+
+    /// <summary>Aucun compteur de fleches pendant une course.</summary>
+    public static bool ArrowHUD_patch()
+    {
+      return !RaceRenderPatches.IsRaceActive();
+    }
+
+    /// <summary>
+    /// Range l'arc et le viseur.
+    ///
+    /// <b>Ils ne se cachent pas de la meme facon, et c'est ce qui compte ici.</b>
+    /// <c>bowSprite.Visible</c> est pose pendant l'update, donc apres lui on a le
+    /// dernier mot ; <c>aimer.Visible</c>, lui, est reecrit dans
+    /// <c>Player.DoWrapRender</c> - au moment du DESSIN, apres tout correctif pose sur
+    /// l'update, et juste avant le trait qui le trace. On reduit donc le viseur a une
+    /// taille nulle, ce que rien ne remet en place : le jeu ecrit sa rotation, sa
+    /// visibilite et sa couleur, jamais son echelle.
+    ///
+    /// Le viseur est une pointe de FLECHE : elle annonce ici un tir qui n'arrivera
+    /// jamais, puisque le bouton lance un grappin.
+    /// </summary>
+    private static void HideBow(Player player)
+    {
+      using var data = DynamicData.For(player);
+
+      var bow = data.Get<Sprite<string>>("bowSprite");
+
+      if (bow != null)
+      {
+        bow.Visible = false;
+      }
+
+      var aimer = data.Get<Image>("aimer");
+
+      if (aimer != null)
+      {
+        aimer.Visible = false;
+        aimer.Scale = Vector2.Zero;
+      }
     }
 
     /// <summary>
@@ -114,6 +166,7 @@ namespace TFModFortRiseRace
 
       try
       {
+        HideBow(__instance);
         RaceGrapple.Constrain(__instance);
       }
       catch (Exception e)
