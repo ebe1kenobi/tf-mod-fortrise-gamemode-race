@@ -127,15 +127,18 @@ namespace TFModFortRiseRace
 
       try
       {
-        if (rescued < 4)
+        // On ne parle que s'il AURAIT agi : le secours est appele pour chaque archer,
+        // et le dire a chaque fois noierait le seul cas qui compte - celui ou un archer
+        // nait dans la pierre, ce qui reste un defaut a corriger a la source.
+        Entity hit = rescued < 4 ? __instance.CollideFirst(GameTags.Solid) : null;
+
+        if (hit != null)
         {
           rescued++;
 
-          Entity hit = __instance.CollideFirst(GameTags.Solid);
-
-          Logger.Info($"[Race] P{__instance.PlayerIndex + 1} secours ignore a"
-              + $" {__instance.X:0},{__instance.Y:0} - touche "
-              + (hit == null ? "RIEN" : hit.GetType().Name + $" dont le sommet est {hit.Top:0}"));
+          Logger.Info($"[Race] P{__instance.PlayerIndex + 1} naissait dans la pierre a"
+              + $" {__instance.X:0},{__instance.Y:0} - touche {hit.GetType().Name}"
+              + $" dont le sommet est {hit.Top:0}. Secours ignore.");
         }
       }
       catch (Exception)

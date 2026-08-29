@@ -347,10 +347,23 @@ namespace TFModFortRiseRace
             break;
 
           case 1:
-            // Une marche au sol : on la saute, ou l'on prend la voie haute si un ilot
-            // proche la rend accessible.
+            // Une marche au sol, HAUTE D'UNE SEULE CASE.
+            //
+            // **Un archer saute dix-sept pixels, pas davantage.** Deux cases font vingt :
+            // la marche cesse d'etre un obstacle et devient un mur, qu'on ne franchit
+            // plus qu'au saut mural - or un bloc d'une colonne ne se remonte pas. Le
+            // coureur s'arretait la, ce qui se voit tout de suite quand on joue et pas
+            // du tout quand on relit le code.
+            //
+            // La seconde rangee ne revient qu'une fois sur cinq, et seulement en RETRAIT
+            // d'une colonne de chaque cote : l'archer prend alors la premiere marche en
+            // courant et la seconde depuis celle-ci.
             Slab(plan, bottomRow, col, width);
-            Slab(plan, bottomRow - 1, col + 1, Math.Max(1, width - 2));
+
+            if (width >= 4 && Calc.Random.Next(5) == 0)
+            {
+              Slab(plan, bottomRow - 1, col + 1, width - 2);
+            }
             break;
 
           case 2:
@@ -360,9 +373,15 @@ namespace TFModFortRiseRace
 
           default:
             // Une avancee depuis le plafond : elle force au sol, donc dans la boue et
-            // les braises qu'on y a posees.
+            // les braises qu'on y a posees. Elle descend d'une case, deux au plus, et
+            // jamais assez bas pour fermer le couloir - un archer debout mesure deux
+            // cases, il doit toujours pouvoir passer dessous en courant.
             Slab(plan, topRow, col, width);
-            Slab(plan, topRow + 1, col + 1, Math.Max(1, width - 2));
+
+            if (bottomRow - topRow >= 5)
+            {
+              Slab(plan, topRow + 1, col + 1, Math.Max(1, width - 2));
+            }
             break;
         }
 

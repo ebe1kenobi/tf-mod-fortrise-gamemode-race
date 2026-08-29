@@ -80,11 +80,7 @@ namespace TFModFortRiseRace
     private float camY;
     private float zoom = 1f;
 
-    /// <summary>Images ecoulees depuis le dernier releve de diagnostic.</summary>
-    private float probe;
 
-    /// <summary>Releves deja ecrits. On s'arrete a cinq : c'est un releve, pas un journal.</summary>
-    private int probes;
 
     /// <summary>Sans miasma : la course a sa propre horloge, rien ne doit la presser.</summary>
     public RaceRoundLogic(Session session) : base(session, false)
@@ -254,17 +250,12 @@ namespace TFModFortRiseRace
       camX = MathHelper.Clamp(start.X - WinW / 2f, 0f, Math.Max(0f, plan.WidthPixels - WinW));
       camY = MathHelper.Clamp(start.Y - WinH / 2f, 0f, Math.Max(0f, plan.HeightPixels - WinH));
 
-      // **Un releve, pas une supposition.** Les archers ne s'affichent pas et trois
-      // hypotheses successives sont tombees a cote : on ecrit donc ce qu'on POSE, puis
-      // ce que le jeu en fait. Une ligne par manche, plus cinq releves espaces d'une
-      // seconde : de quoi trancher entre "mal places", "mal cadres" et "mal dessines"
-      // sans avoir a deviner une quatrieme fois.
-      // **La GRILLE que le jeu a reellement batie**, et non celle qu'on lui a decrite.
-      // Le trace dit que les archers sont poses a 709 puis se retrouvent a -8 avant la
-      // premiere image, sans que le bouclage soit en cause. Il reste une possibilite
-      // qu'on n'a jamais verifiee : que la grille de collision fasse encore 32x24 - la
-      // taille codee en dur du jeu - auquel cas 709 est hors du monde, et tout ce qui
-      // suit est une consequence.
+      // Une ligne par manche : de quoi verifier d'un coup d'oeil que le circuit et le
+      // depart sont ce qu'on croit. C'est ce releve qui a fini par livrer le defaut du
+      // placement, il ne coute rien et se relit a chaque changement de generateur.
+      // La GRILLE que le jeu a reellement batie, et non celle qu'on lui a decrite : les
+      // deux viennent de correctifs distincts, et rien ne garantit qu'ils reussissent
+      // ensemble.
       Monocle.Grid grid = level.Tiles?.Grid;
 
       string built = grid != null
@@ -283,8 +274,6 @@ namespace TFModFortRiseRace
           + $"{(solidAtStart ? "OUI" : "non")} | sol dessous ? {(solidBelow ? "oui" : "NON")}"
           + $" | course active ? {(RaceRenderPatches.IsRaceActive() ? "oui" : "NON")}");
 
-      probe = 0f;
-      probes = 0;
 
       line = new RaceFinishLine(
           new Vector2(plan.FinishColumn * RaceTrack.CELL + RaceTrack.CELL / 2f,
@@ -421,7 +410,6 @@ namespace TFModFortRiseRace
 
       Settle(level);
       Camera(level);
-      Probe(level);
 
       if (over)
       {
@@ -500,56 +488,6 @@ namespace TFModFortRiseRace
           Logger.Error($"RaceRoundLogic.Sweep({i}): " + e.Message);
         }
       }
-    }
-
-    /// <summary>
-    /// Cinq releves espaces d'une seconde : ou sont vraiment les archers, et ou
-    /// regarde vraiment la camera.
-    ///
-    /// On releve la position que le JEU leur donne, pas celle qu'on leur a posee : entre
-    /// les deux il y a le placement anti-ecrasement, la gravite, et tout ce qui peut
-    /// deplacer un archer a son arrivee. C'est precisement cet ecart qu'on cherche.
-    /// </summary>
-    private void Probe(Level level)
-    {
-      if (probes >= 5)
-      {
-        return;
-      }
-
-      probe += Engine.TimeMult;
-
-      // Le premier releve tout de suite, les suivants espaces : c'est entre l'ajout et
-      // la premiere image que l'archer se fait deplacer, et une seconde d'attente
-      // sautait par-dessus le moment qui nous interesse.
-      if (probes > 0 && probe < 60f)
-      {
-        return;
-      }
-
-      probe = 0f;
-      probes++;
-
-      var seen = new System.Text.StringBuilder();
-      int count = 0;
-
-      foreach (Entity entity in level[GameTags.Player])
-      {
-        if (entity is Player player)
-        {
-          count++;
-
-          // La vitesse et l'appui disent si l'archer TOMBE, s'il est POSE, ou s'il est
-          // simplement tenu la par quelque chose. Trois causes tres differentes, que la
-          // seule position ne distingue pas.
-          seen.Append($" P{player.PlayerIndex + 1}={player.X:0},{player.Y:0}")
-              .Append($"(vy={player.Speed.Y:0.0} sol={(player.OnGround ? "oui" : "non")}")
-              .Append($" etat={player.State})");
-        }
-      }
-
-      Logger.Info($"[Race] releve {probes} : camera {camX:0},{camY:0} zoom {zoom:0.00}"
-          + $" | {count} archer(s)" + seen);
     }
 
     /// <summary>
