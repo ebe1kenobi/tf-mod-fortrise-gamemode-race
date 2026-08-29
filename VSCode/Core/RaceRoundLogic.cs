@@ -208,6 +208,7 @@ namespace TFModFortRiseRace
       // Monocle n'appelle ni Removed ni ne vide Scene en fin de manche : le registre
       // des grappins doit etre vide ICI, au debut, et pas seulement a la fin.
       RaceGrapple.Reset();
+      RaceWrapPatches.Reset();
 
       Level level = Session.CurrentLevel;
 
@@ -296,9 +297,17 @@ namespace TFModFortRiseRace
 
         racing[i] = true;
 
-        level.Add(new Player(i, plan.StartAt(count, total),
-            Allegiance.Neutral, Allegiance.Neutral,
-            Session.GetPlayerInventory(i), Session.GetSpawnHatState(i), true, true, true));
+        Vector2 at = plan.StartAt(count, total);
+        var racer = new Player(i, at, Allegiance.Neutral, Allegiance.Neutral,
+            Session.GetPlayerInventory(i), Session.GetSpawnHatState(i), true, true, true);
+
+        level.Add(racer);
+
+        // Ce que l'archer PORTE au sortir de son constructeur, avant que quoi que ce
+        // soit d'autre y touche : c'est le premier des deux bouts entre lesquels il se
+        // fait deplacer.
+        Logger.Info($"[Race] P{i + 1} demande {at.X:0},{at.Y:0}"
+            + $" -> construit {racer.X:0},{racer.Y:0}");
 
         count++;
       }
@@ -435,7 +444,10 @@ namespace TFModFortRiseRace
 
       probe += Engine.TimeMult;
 
-      if (probe < 60f)
+      // Le premier releve tout de suite, les suivants espaces : c'est entre l'ajout et
+      // la premiere image que l'archer se fait deplacer, et une seconde d'attente
+      // sautait par-dessus le moment qui nous interesse.
+      if (probes > 0 && probe < 60f)
       {
         return;
       }

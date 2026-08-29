@@ -49,10 +49,38 @@ namespace TFModFortRiseRace
           prefix: new HarmonyMethod(DrawLight_patch));
     }
 
-    /// <summary>Aucune teleportation d'un bord a l'autre.</summary>
-    private static bool EnforceScreenWrap_patch()
+    /// <summary>Combien de fois le bouclage a ete LAISSE PASSER. Zero attendu.</summary>
+    private static int leaked;
+
+    /// <summary>Remet le compteur a zero au debut d'une manche.</summary>
+    public static void Reset()
     {
-      return !RaceRenderPatches.IsRaceActive();
+      leaked = 0;
+    }
+
+    /// <summary>
+    /// Aucune teleportation d'un bord a l'autre.
+    ///
+    /// Le compteur est la parce qu'un archer pose a 709 se retrouvait a -8 : le
+    /// bouclage du jeu ramene tout dans 320x240, et c'est exactement le genre de saut
+    /// qu'il produit. Si ce garde laisse passer, on veut le SAVOIR plutot que de le
+    /// deduire.
+    /// </summary>
+    private static bool EnforceScreenWrap_patch(LevelEntity __instance)
+    {
+      if (RaceRenderPatches.IsRaceActive())
+      {
+        return false;
+      }
+
+      if (leaked < 3)
+      {
+        leaked++;
+        Logger.Info($"[Race] bouclage LAISSE PASSER sur {__instance.GetType().Name}"
+            + $" a {__instance.X:0},{__instance.Y:0} - course active ? non");
+      }
+
+      return true;
     }
 
     /// <summary>Une seule hitbox reelle, pas de fantomes.</summary>
