@@ -158,6 +158,78 @@ namespace TFModFortRiseRace
       /// <summary>Hauteur d'un couloir, en pixels.</summary>
       public float LaneHeight => Thickness * CELL;
 
+      /// <summary>Milieu du couloir de gauche, en pixels.</summary>
+      public float LeftLaneMiddle => (1 + Thickness / 2f) * CELL;
+
+      /// <summary>Milieu du couloir de droite, en pixels.</summary>
+      public float RightLaneMiddle => (Columns - 1 - Thickness / 2f) * CELL;
+
+      /// <summary>
+      /// Longueur du tour, mesuree sur la ligne mediane du couloir.
+      ///
+      /// C'est le chemin que suit la CAMERA : elle avance dessus a vitesse constante,
+      /// sans se soucier de qui court ou. Le prendre au milieu du couloir plutot que sur
+      /// un bord evite qu'elle rase la pierre dans les virages.
+      /// </summary>
+      public float LoopLength => 2f * (RightLaneMiddle - LeftLaneMiddle)
+                               + 2f * (BottomLaneMiddle - TopLaneMiddle);
+
+      /// <summary>
+      /// Le point du tour a cette distance de la ligne de depart.
+      ///
+      /// Le tour est parcouru dans le SENS DE LA COURSE : la ligne droite du bas vers la
+      /// droite, le montant de droite vers le haut, la ligne du haut vers la gauche, le
+      /// montant de gauche vers le bas. C'est l'ordre dans lequel un coureur les
+      /// rencontre, et la camera doit rencontrer les memes dans le meme ordre.
+      /// </summary>
+      public Vector2 LoopPoint(float distance)
+      {
+        float left = LeftLaneMiddle;
+        float right = RightLaneMiddle;
+        float top = TopLaneMiddle;
+        float bottom = BottomLaneMiddle;
+
+        float width = right - left;
+        float height = bottom - top;
+
+        float start = FinishColumn * CELL;
+
+        // On repart de la ligne de depart, donc d'un point deja engage sur la ligne
+        // droite du bas.
+        float s = distance + (start - left);
+        float loop = LoopLength;
+
+        if (loop <= 0f)
+        {
+          return new Vector2(start, bottom);
+        }
+
+        s -= (float)Math.Floor(s / loop) * loop;
+
+        if (s < width)
+        {
+          return new Vector2(left + s, bottom);
+        }
+
+        s -= width;
+
+        if (s < height)
+        {
+          return new Vector2(right, bottom - s);
+        }
+
+        s -= height;
+
+        if (s < width)
+        {
+          return new Vector2(right - s, top);
+        }
+
+        s -= width;
+
+        return new Vector2(left, top + s);
+      }
+
       /// <summary>Vrai si cette case appartient au couloir de l'anneau.</summary>
       public bool InLane(int row, int column)
       {
@@ -211,6 +283,8 @@ namespace TFModFortRiseRace
       Fill(plan.Solids, true);
       CarveRing(plan);
 
+      bool narrowed = NarrowClimbs(plan);
+
       // La ligne d'arrivee au quart de la ligne droite du bas, le poste de controle a
       // l'oppose. Ils doivent etre EN FACE l'un de l'autre : c'est ce qui garantit qu'un
       // tour compte un vrai tour, et non un aller-retour devant la ligne.
@@ -220,12 +294,87 @@ namespace TFModFortRiseRace
       plan.StartOnTop = startOnTop;
 
       Routes(plan, density);
-      Ladders(plan);
+
+      // **Pas de prises dans un puits etroit, et c'est voulu.** Elles y seraient des
+      // obstacles : quatre cases de large ne laissent pas la place de contourner une
+      // dalle, et le saut mural n'a besoin de rien d'autre que des deux parois.
+      if (!narrowed)
+      {
+        Ladders(plan);
+      }
       Hazards(plan, density);
 
       ClearStart(plan);
 
       return plan;
+    }
+
+    /// <summary>
+    /// Largeur du puits de montee, en cases.
+    ///
+    /// <b>Bien plus etroit que les lignes droites, et c'est necessaire.</b> A quatorze
+    /// cases - cent quarante pixels - les deux parois sont trop ecartees pour se renvoyer
+    /// de l'une a l'autre : la montee ne tenait plus qu'aux prises, donc a un saut precis
+    /// repete quatorze fois, et rater le dernier faisait tout recommencer. Quarante
+    /// pixels tiennent dans un saut mural, ce qui rend le puits montable au geste plutot
+    /// qu'a la precision - le grappin restant la ligne rapide.
+    /// </summary>
+    private const int CLIMB_WIDTH = 4;
+
+    /// <summary>
+    /// Cases laissees libres en bas du puits, pour y entrer en courant.
+    ///
+    /// Sans elles le mur du puits descend jusqu'au sol et barre la ligne droite : on
+    /// arrive a fond dans le virage et l'on s'arrete net contre une paroi.
+    /// </summary>
+    private const int CLIMB_MOUTH = 4;
+
+    /// <summary>
+    /// Resserre les deux bouts de l'anneau en puits etroits.
+    ///
+    /// On mure APRES avoir creuse l'anneau plutot que de creuser plus etroit d'emblee :
+    /// l'entree du bas et la sortie du haut restent a pleine largeur, si bien que la
+    /// transition entre la ligne droite et le puits se fait toute seule.
+    /// </summary>
+    private static bool NarrowClimbs(Plan plan)
+    {
+      if (plan.Thickness <= CLIMB_WIDTH)
+      {
+        return false;
+      }
+
+      // Du dessous du sol de la ligne du haut jusqu'au-dessus de la bouche du bas : le
+      // puits ne mange donc ni l'une ni l'autre des lignes droites.
+      int from = plan.TopFloorRow + 1;
+      int to = plan.BottomFloorRow - CLIMB_MOUTH;
+
+      if (to - from < 2)
+      {
+        return false;
+      }
+
+      for (int row = from; row <= to; row++)
+      {
+        for (int fill = 0; fill < plan.Thickness - CLIMB_WIDTH; fill++)
+        {
+          // Cote INTERIEUR : la paroi exterieure est celle du pourtour, on ne la touche
+          // pas ; c'est le mur central qu'on avance vers elle.
+          int leftCol = 1 + CLIMB_WIDTH + fill;
+          int rightCol = plan.Columns - 2 - CLIMB_WIDTH - fill;
+
+          if (leftCol >= 1 && leftCol <= plan.Columns - 2)
+          {
+            plan.Solids[row][leftCol] = true;
+          }
+
+          if (rightCol >= 1 && rightCol <= plan.Columns - 2)
+          {
+            plan.Solids[row][rightCol] = true;
+          }
+        }
+      }
+
+      return true;
     }
 
     /// <summary>Colonnes gardees libres de part et d'autre de la ligne de depart.</summary>

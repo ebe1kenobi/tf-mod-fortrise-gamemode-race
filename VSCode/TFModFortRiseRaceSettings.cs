@@ -47,6 +47,16 @@ namespace TFModFortRiseRace
     public int RaceLaps { get; set; } = 1;
 
     /// <summary>
+    /// Vitesse de la camera, en DIXIEMES de pixel par image.
+    ///
+    /// <b>C'est le vrai bouton de difficulte du mode.</b> La camera n'attend personne :
+    /// elle avance a ce rythme-la, et courir consiste a ne pas se laisser rattraper par
+    /// son bord. Dix dixiemes font un pixel par image, soit soixante par seconde - un
+    /// peu moins qu'un archer au pas de course, donc tenable en restant attentif.
+    /// </summary>
+    public int RaceCameraSpeed { get; set; } = 10;
+
+    /// <summary>
     /// Secondes collees au bord de l'ecran avant d'etre ecrase.
     ///
     /// La camera suit le MENEUR - ce n'est plus une option, c'est la regle du mode - donc
@@ -91,6 +101,9 @@ namespace TFModFortRiseRace
 
       settings.CreateNumber("laps", RaceLaps,
           (x) => { RaceLaps = x; TFModFortRiseRaceModule.SaveSettingsNow(); }, 1, 20);
+
+      settings.CreateNumber("camera speed (tenths of px/frame)", RaceCameraSpeed,
+          (x) => { RaceCameraSpeed = x; TFModFortRiseRaceModule.SaveSettingsNow(); }, 1, 40);
 
       settings.CreateNumber("seconds pinned before crushed", RacePinSeconds,
           (x) => { RacePinSeconds = x; TFModFortRiseRaceModule.SaveSettingsNow(); }, 1, 15);

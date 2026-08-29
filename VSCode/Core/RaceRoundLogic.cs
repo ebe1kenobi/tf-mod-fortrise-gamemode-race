@@ -70,6 +70,9 @@ namespace TFModFortRiseRace
     /// <summary>Images restantes pendant lesquelles on verifie le placement.</summary>
     private float settle;
 
+    /// <summary>Distance parcourue par la camera sur le tour, en pixels.</summary>
+    private float pathS;
+
     /// <summary>Images passees collees au bord de l'ecran, par coureur.</summary>
     private float[] pinned;
 
@@ -217,6 +220,7 @@ namespace TFModFortRiseRace
       gone = new bool[slots];
       placed = new Vector2[slots];
       pinned = new float[slots];
+      pathS = 0f;
       eliminated = new bool[slots];
       settle = SETTLE_FRAMES;
 
@@ -253,7 +257,7 @@ namespace TFModFortRiseRace
       // en convergeant : une seconde entiere pendant laquelle la vue traversait le
       // circuit, et une fenetre ou les archers passaient sous le bas de l'ecran. Poser
       // la bonne vue tout de suite ne coute rien et supprime la traversee.
-      Vector2 start = plan.StartAt(0, 1);
+      Vector2 start = plan.LoopPoint(0f);
 
       zoom = 1f;
       camX = MathHelper.Clamp(start.X - WinW / 2f, 0f, Math.Max(0f, plan.WidthPixels - WinW));
@@ -299,6 +303,14 @@ namespace TFModFortRiseRace
 
       check.OnPass = Pass;
       level.Add(check);
+
+      // Au-dessus de la ligne de depart, a hauteur de tete : dans le couloir elle serait
+      // cachee par les archers eux-memes, qui sont tous massés la au premier instant.
+      bool onTop = TFModFortRiseRaceModule.Settings.RaceStartOnTop;
+
+      level.Add(new RaceStartArrow(
+          new Vector2(start.X + (onTop ? -30f : 30f), start.Y - 16f),
+          onTop ? -1 : 1));
 
       level.Add(new RaceHud(this));
     }
@@ -701,34 +713,35 @@ namespace TFModFortRiseRace
     private const float WinH = 240f;
 
     /// <summary>
-    /// Ou regarder : SUR LE MENEUR, toujours.
+    /// Ou regarder : la camera AVANCE SEULE, a vitesse reglee.
     ///
-    /// <b>C'est ce qui donne au mode sa tension.</b> Cadrer tout le monde etait
-    /// confortable et sans enjeu : le groupe restait ensemble quoi qu'il arrive, et
-    /// prendre de l'avance ne servait a rien puisque la vue attendait les retardataires.
-    /// En collant au premier, l'ecran DEVIENT l'adversaire de ceux qui trainent - il
-    /// avance, les pousse, et finit par les ecraser contre son bord.
+    /// <b>Elle a d'abord suivi le meneur, et c'etait moins bon.</b> Une camera qui suit
+    /// n'impose rien : elle attend le premier, donc le premier decide du rythme, et il
+    /// suffit qu'il ralentisse pour que la pression retombe. En avancant seule elle
+    /// devient une horloge - la meme pour tout le monde, indifferente a qui mene - et
+    /// c'est elle qu'on court, pas l'adversaire.
     ///
-    /// Le meneur se mesure a l'avancement sur le circuit, pas a l'abscisse : sur un
-    /// anneau, celui qui est le plus a droite peut etre le dernier.
+    /// Elle suit la ligne mediane de l'anneau, dans le sens de la course, et repart au
+    /// debut a chaque tour. La vitesse est le vrai bouton de difficulte du mode.
     /// </summary>
     private void Camera(Level level)
     {
-      float targetX = camX;
-      float targetY = camY;
-
-      Player leader = Leader();
-
-      if (leader != null)
+      if (RoundStarted && !over)
       {
-        targetX = leader.X - WinW / 2f;
-        targetY = leader.Y - WinH / 2f;
+        // Dixiemes de pixel par image : la seconde entiere est trop grossiere ici, un
+        // demi-pixel par image change tout sur une manche de deux minutes.
+        pathS += TFModFortRiseRaceModule.Settings.RaceCameraSpeed / 10f * Engine.TimeMult;
       }
+
+      Vector2 look = plan.LoopPoint(pathS);
 
       zoom = 1f;
 
-      targetX = MathHelper.Clamp(targetX, 0f, Math.Max(0f, plan.WidthPixels - WinW));
-      targetY = MathHelper.Clamp(targetY, 0f, Math.Max(0f, plan.HeightPixels - WinH));
+      float targetX = MathHelper.Clamp(look.X - WinW / 2f, 0f,
+          Math.Max(0f, plan.WidthPixels - WinW));
+
+      float targetY = MathHelper.Clamp(look.Y - WinH / 2f, 0f,
+          Math.Max(0f, plan.HeightPixels - WinH));
 
       camX = Calc.Approach(camX, targetX, CAM_SPEED * Engine.TimeMult);
       camY = Calc.Approach(camY, targetY, CAM_SPEED * Engine.TimeMult);
@@ -741,38 +754,6 @@ namespace TFModFortRiseRace
       // echouer le test sans deplacer la vue : elle est castee en entier dans la
       // matrice de la camera.
       level.Camera.Origin = new Vector2(0.0001f, 0f);
-    }
-
-    /// <summary>Le coureur le plus avance, ou null s'il n'en reste aucun.</summary>
-    private Player Leader()
-    {
-      Player best = null;
-      float most = float.MinValue;
-
-      for (int i = 0; i < racing.Length; i++)
-      {
-        if (!racing[i] || rank[i] > 0)
-        {
-          continue;
-        }
-
-        Player player = Find(i);
-
-        if (player == null || player.Dead)
-        {
-          continue;
-        }
-
-        float progress = Progress(i);
-
-        if (progress > most)
-        {
-          most = progress;
-          best = player;
-        }
-      }
-
-      return best;
     }
 
     /// <summary>
