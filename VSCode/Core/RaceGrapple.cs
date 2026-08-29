@@ -14,9 +14,17 @@ namespace TFModFortRiseRace
   /// chose au relachement : il ne reste qu'a changer ce qui part. Rien de neuf a
   /// apprendre, et l'ancien geste rend un nouveau service.
   ///
-  /// <b>Trois temps.</b> Il vole ; il s'accroche a la premiere pierre touchee ; on s'y
-  /// balance. Un second appui le lache, et l'on repart a la vitesse qu'on avait - c'est
-  /// tout l'interet : le grappin ne transporte pas, il LANCE.
+  /// <b>Un seul bouton, tenu.</b> On appuie : le fer part. On garde appuye : une fois
+  /// accroche, la corde se rembobine toute seule. On relache : tout se lache, et l'on
+  /// repart a la vitesse acquise - c'est tout l'interet, le grappin ne transporte pas,
+  /// il LANCE.
+  ///
+  /// <b>Tenir vaut mieux que basculer</b>, et la difference n'est pas cosmetique. Avec
+  /// un bouton qui bascule, il fallait le relacher pour lancer, puis le RETROUVER au bon
+  /// moment pour se decrocher - deux gestes separes par une seconde de balancement, et
+  /// c'est le second qu'on ratait. Tenu, le lancer et le decrochage sont les deux bouts
+  /// du meme appui : on lache quand on veut partir, ce qui est exactement le moment ou
+  /// l'on y pense.
   ///
   /// <b>Raccourcir la corde accelere, et ce n'est pas un bonus arbitraire.</b> Un
   /// pendule qu'on raccourcit garde son moment cinetique : la vitesse tangentielle
@@ -99,43 +107,71 @@ namespace TFModFortRiseRace
     }
 
     /// <summary>
-    /// Le geste : lancer si l'on n'a rien, lacher si l'on est accroche.
-    ///
-    /// Un seul bouton pour les deux, comme demande. C'est aussi ce qui rend le
-    /// decrochage FIABLE au moment ou l'on veut partir : chercher une seconde touche
-    /// pendant qu'on tourne autour d'un point d'ancrage est le meilleur moyen de la
-    /// rater.
+    /// L'appui : le fer part. Sans effet si un grappin est deja en l'air ou plante.
     /// </summary>
-    public static void Toggle(Player player)
+    public static void Fire(Player player)
     {
-      if (player == null || player.Level == null)
+      if (player == null || player.Level == null || Has(player.PlayerIndex))
       {
-        return;
-      }
-
-      int index = player.PlayerIndex;
-
-      if (live.TryGetValue(index, out RaceGrapple current) && current != null
-          && current.Scene != null)
-      {
-        current.Release();
         return;
       }
 
       var grapple = new RaceGrapple(player, player.AimDirection);
-      live[index] = grapple;
+
+      live[player.PlayerIndex] = grapple;
       player.Level.Add(grapple);
 
       Sounds.char_dashR.Play(player.X, 1f);
     }
 
+    /// <summary>
+    /// Le maintien : une fois accroche, la corde se rembobine.
+    ///
+    /// <b>L'acceleration est ici, et elle n'est pas arbitraire.</b> Un pendule qu'on
+    /// raccourcit garde son moment cinetique : la vitesse tangentielle monte comme
+    /// l'inverse du rayon. On applique cette regle, bornee - la conservation diverge
+    /// quand le rayon tend vers zero.
+    ///
+    /// Elle ne porte que sur la composante TANGENTIELLE : la radiale est deja annulee
+    /// par la contrainte, et la multiplier reviendrait a tirer sur une corde tendue.
+    /// </summary>
+    public static void Hold(Player player)
+    {
+      if (player == null
+          || !live.TryGetValue(player.PlayerIndex, out RaceGrapple grapple)
+          || grapple == null || grapple.Scene == null || !grapple.hooked)
+      {
+        return;
+      }
+
+      float before = grapple.rope;
+
+      grapple.rope = Math.Max(MIN_ROPE, grapple.rope - REEL * Engine.TimeMult);
+
+      grapple.Accelerate(before / Math.Max(1f, grapple.rope));
+    }
+
     /// <summary>Rend la main a l'archer, a la vitesse qu'il a.</summary>
-    public void Release()
+    private void Release()
     {
       live.Remove(ownerIndex);
       RemoveSelf();
 
       Sounds.env_ballTouchJump.Play(X, 1f);
+    }
+
+    /// <summary>Le relachement : tout se lache, a la vitesse acquise.</summary>
+    public static void Let(int playerIndex)
+    {
+      if (live.TryGetValue(playerIndex, out RaceGrapple grapple)
+          && grapple != null && grapple.Scene != null)
+      {
+        grapple.Release();
+      }
+      else
+      {
+        live.Remove(playerIndex);
+      }
     }
 
     public override void Update()
@@ -151,13 +187,12 @@ namespace TFModFortRiseRace
         return;
       }
 
-      if (hooked)
+      // Accroche, il ne fait plus rien de lui-meme : c'est le MAINTIEN du bouton qui
+      // rembobine, et la contrainte de corde qui tire l'archer.
+      if (!hooked)
       {
-        Reel();
-        return;
+        Fly();
       }
-
-      Fly();
     }
 
     /// <summary>
@@ -208,33 +243,6 @@ namespace TFModFortRiseRace
       rope = Math.Max(MIN_ROPE, (owner.Position - anchor).Length());
 
       Sounds.env_arrowStick.Play(X, 1f);
-    }
-
-    /// <summary>
-    /// Haut et bas : la corde se raccourcit ou s'allonge.
-    ///
-    /// C'est ici que se joue l'acceleration, et elle est appliquee sur la seule
-    /// composante TANGENTIELLE. La composante radiale, elle, est deja annulee par la
-    /// contrainte : la multiplier reviendrait a tirer sur une corde tendue, ce qui ne
-    /// fait avancer personne.
-    /// </summary>
-    private void Reel()
-    {
-      InputState state = TFGame.PlayerInputs[ownerIndex] != null
-          ? TFGame.PlayerInputs[ownerIndex].GetState()
-          : default;
-
-      if (state.MoveY < 0)
-      {
-        float before = rope;
-        rope = Math.Max(MIN_ROPE, rope - REEL * Engine.TimeMult);
-
-        Accelerate(before / Math.Max(1f, rope));
-      }
-      else if (state.MoveY > 0)
-      {
-        rope = Math.Min(REACH, rope + REEL * Engine.TimeMult);
-      }
     }
 
     /// <summary>Multiplie la vitesse tangentielle, sans jamais depasser le plafond.</summary>

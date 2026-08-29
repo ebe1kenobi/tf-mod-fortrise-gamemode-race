@@ -102,6 +102,9 @@ namespace TFModFortRiseRace
       }
     }
 
+    /// <summary>Qui tenait le bouton de tir a l'image precedente.</summary>
+    private static readonly bool[] aiming = new bool[8];
+
     /// <summary>Combien de fois le secours aurait agi. Zero attendu, une fois la zone degagee.</summary>
     private static int rescued;
 
@@ -109,6 +112,11 @@ namespace TFModFortRiseRace
     public static void Reset()
     {
       rescued = 0;
+
+      // Monocle n'appelle ni Removed ni ne vide Scene en fin de manche : un archer qui
+      // finissait la precedente le bouton enfonce serait cru en train de le tenir
+      // encore, et son premier appui ne compterait pas comme un debut.
+      Array.Clear(aiming, 0, aiming.Length);
     }
 
     /// <summary>
@@ -228,9 +236,16 @@ namespace TFModFortRiseRace
 
       try
       {
+        // Sortir de la visee est la premiere ligne du ShootArrow d'origine, et elle est
+        // obligatoire : sans elle l'archer reste en Aiming et Player.Update rappelle
+        // ShootArrow a CHAQUE image tant que le bouton est relache.
         __instance.Aiming = false;
 
-        RaceGrapple.Toggle(__instance);
+        // Le relachement LACHE tout. C'est le second bout du meme appui : on lance en
+        // appuyant, on se decroche en relachant, et il n'y a rien a retrouver au bon
+        // moment.
+        RaceGrapple.Let(__instance.PlayerIndex);
+        aiming[__instance.PlayerIndex] = false;
       }
       catch (Exception e)
       {
@@ -264,6 +279,27 @@ namespace TFModFortRiseRace
       try
       {
         HideBow(__instance);
+
+        int index = __instance.PlayerIndex;
+
+        if (index >= 0 && index < aiming.Length)
+        {
+          // **Le DEBUT de l'appui lance le fer**, et non sa fin. Le jeu pose Aiming tant
+          // que le bouton de tir est tenu : on guette donc le front montant, ce que la
+          // seule valeur du moment ne donne pas.
+          if (__instance.Aiming && !aiming[index])
+          {
+            RaceGrapple.Fire(__instance);
+          }
+
+          if (__instance.Aiming)
+          {
+            RaceGrapple.Hold(__instance);
+          }
+
+          aiming[index] = __instance.Aiming;
+        }
+
         RaceGrapple.Constrain(__instance);
       }
       catch (Exception e)

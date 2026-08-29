@@ -46,8 +46,15 @@ namespace TFModFortRiseRace
     /// </summary>
     public int RaceLaps { get; set; } = 1;
 
-    /// <summary>La camera colle au meneur, plutot que de cadrer tout le monde.</summary>
-    public bool RaceFollowLeader { get; set; } = false;
+    /// <summary>
+    /// Secondes collees au bord de l'ecran avant d'etre ecrase.
+    ///
+    /// La camera suit le MENEUR - ce n'est plus une option, c'est la regle du mode - donc
+    /// l'ecran avance et pousse ceux qui trainent. Ce nombre dit combien de temps on
+    /// peut resister a la poussee : court, il punit la moindre hesitation ; long, il
+    /// laisse le temps de se rattraper apres une chute.
+    /// </summary>
+    public int RacePinSeconds { get; set; } = 3;
 
     /// <summary>
     /// Poser les coureurs sur la ligne droite du HAUT.
@@ -85,8 +92,8 @@ namespace TFModFortRiseRace
       settings.CreateNumber("laps", RaceLaps,
           (x) => { RaceLaps = x; TFModFortRiseRaceModule.SaveSettingsNow(); }, 1, 20);
 
-      settings.CreateOnOff("camera follows the leader", RaceFollowLeader,
-          (x) => { RaceFollowLeader = x; TFModFortRiseRaceModule.SaveSettingsNow(); });
+      settings.CreateNumber("seconds pinned before crushed", RacePinSeconds,
+          (x) => { RacePinSeconds = x; TFModFortRiseRaceModule.SaveSettingsNow(); }, 1, 15);
 
       settings.CreateOnOff("start on the top straight (test)", RaceStartOnTop,
           (x) => { RaceStartOnTop = x; TFModFortRiseRaceModule.SaveSettingsNow(); });

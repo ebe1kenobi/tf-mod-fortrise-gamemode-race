@@ -23,23 +23,24 @@ namespace TFModFortRiseRace
   /// </summary>
   public class RaceRoundLogic : RoundLogic
   {
-    /// <summary>Zoom plancher : en dessous, un archer n'est plus qu'un point.</summary>
-    private const float MIN_ZOOM = 0.3f;
 
-    /// <summary>Marge autour du groupe quand la camera le cadre entier.</summary>
-    private const float GROUP_MARGIN = 40f;
 
     /// <summary>Pixels par image, au plus, pour la camera.</summary>
     private const float CAM_SPEED = 12f;
 
-    /// <summary>Vitesse de variation du zoom, par image.</summary>
-    private const float ZOOM_SPEED = 0.012f;
 
     /// <summary>Images laissees aux autres apres la premiere arrivee.</summary>
     private const float GRACE = 900f;
 
     /// <summary>Images d'attente sur le classement avant de rendre la main.</summary>
     private const float EPILOGUE = 200f;
+
+    /// <summary>Demi-largeur du collider de l'archer, et hauteur au-dessus de sa position.</summary>
+    private const float HALF_WIDTH = 4f;
+    private const float HEAD = 6f;
+
+    /// <summary>Images collees au bord avant d'etre ecrase.</summary>
+    private float PinFrames => Math.Max(1, TFModFortRiseRaceModule.Settings.RacePinSeconds) * 60f;
 
     /// <summary>Duree maximale d'une course, en images. Filet de securite.</summary>
     private const float LIMIT = 60f * 60f * 6f;
@@ -68,6 +69,12 @@ namespace TFModFortRiseRace
 
     /// <summary>Images restantes pendant lesquelles on verifie le placement.</summary>
     private float settle;
+
+    /// <summary>Images passees collees au bord de l'ecran, par coureur.</summary>
+    private float[] pinned;
+
+    /// <summary>Coureurs ecrases par le bord : ils ne reviennent pas.</summary>
+    private bool[] eliminated;
 
     private float clock;
     private float sinceFirst;
@@ -209,6 +216,8 @@ namespace TFModFortRiseRace
       finished = new float[slots];
       gone = new bool[slots];
       placed = new Vector2[slots];
+      pinned = new float[slots];
+      eliminated = new bool[slots];
       settle = SETTLE_FRAMES;
 
       clock = 0f;
@@ -410,6 +419,7 @@ namespace TFModFortRiseRace
 
       Settle(level);
       Camera(level);
+      Squeeze(level);
 
       if (over)
       {
@@ -471,6 +481,14 @@ namespace TFModFortRiseRace
         }
 
         gone[i] = true;
+
+        // Ecrase par le bord de l'ecran : c'est une elimination, pas une maladresse. Le
+        // reposer sur la ligne le renverrait aussitot sous le meme bord, et la course
+        // tournerait en boucle de morts.
+        if (eliminated[i])
+        {
+          continue;
+        }
 
         try
         {
@@ -682,72 +700,35 @@ namespace TFModFortRiseRace
 
     private const float WinH = 240f;
 
-    /// <summary>Le zoom qui ferait tenir le circuit entier dans l'ecran.</summary>
-    private float FitZoom
-    {
-      get
-      {
-        float fit = Math.Min(WinW / Math.Max(1f, plan.WidthPixels),
-                             WinH / Math.Max(1f, plan.HeightPixels));
-
-        return MathHelper.Clamp(fit, MIN_ZOOM, 1f);
-      }
-    }
-
     /// <summary>
-    /// Ou regarder, selon le reglage.
+    /// Ou regarder : SUR LE MENEUR, toujours.
     ///
-    /// <b>Suivre le meneur</b> : la camera se cale sur celui qui a le plus avance, a
-    /// zoom plein. Les archers restent lisibles, les retardataires sortent du champ -
-    /// ils ne meurent pas pour autant, mais ils courent sans se voir.
+    /// <b>C'est ce qui donne au mode sa tension.</b> Cadrer tout le monde etait
+    /// confortable et sans enjeu : le groupe restait ensemble quoi qu'il arrive, et
+    /// prendre de l'avance ne servait a rien puisque la vue attendait les retardataires.
+    /// En collant au premier, l'ecran DEVIENT l'adversaire de ceux qui trainent - il
+    /// avance, les pousse, et finit par les ecraser contre son bord.
     ///
-    /// <b>Cadrer tout le monde</b> : la camera prend la boite qui contient tous les
-    /// coureurs et dezoome jusqu'a ce qu'elle y tienne. Personne n'est perdu de vue, au
-    /// prix d'archers qui retrecissent quand le groupe s'etire.
-    ///
-    /// Sur un circuit, "cadrer tout le monde" a une limite qu'une ligne droite n'avait
-    /// pas : deux coureurs a l'oppose de l'anneau ne se rapprochent JAMAIS. Le dezoom
-    /// s'arrete alors sur le circuit entier, ce qui est exactement la bonne reponse -
-    /// une vue de dessus ou l'on voit qui mene.
+    /// Le meneur se mesure a l'avancement sur le circuit, pas a l'abscisse : sur un
+    /// anneau, celui qui est le plus a droite peut etre le dernier.
     /// </summary>
     private void Camera(Level level)
     {
-      float targetZoom = zoom;
       float targetX = camX;
       float targetY = camY;
 
-      bool follow = TFModFortRiseRaceModule.Settings.RaceFollowLeader;
+      Player leader = Leader();
 
-      if (Box(out float minX, out float minY, out float maxX, out float maxY, follow))
+      if (leader != null)
       {
-        if (follow)
-        {
-          targetZoom = 1f;
-        }
-        else
-        {
-          float spreadX = maxX - minX + 2f * GROUP_MARGIN;
-          float spreadY = maxY - minY + 2f * GROUP_MARGIN;
-
-          targetZoom = MathHelper.Clamp(
-              Math.Min(WinW / Math.Max(1f, spreadX), WinH / Math.Max(1f, spreadY)),
-              FitZoom, 1f);
-        }
-
-        float visibleX = WinW / targetZoom;
-        float visibleY = WinH / targetZoom;
-
-        targetX = (minX + maxX) / 2f - visibleX / 2f;
-        targetY = (minY + maxY) / 2f - visibleY / 2f;
+        targetX = leader.X - WinW / 2f;
+        targetY = leader.Y - WinH / 2f;
       }
 
-      zoom = Calc.Approach(zoom, targetZoom, ZOOM_SPEED * Engine.TimeMult);
+      zoom = 1f;
 
-      float windowX = WinW / zoom;
-      float windowY = WinH / zoom;
-
-      targetX = MathHelper.Clamp(targetX, 0f, Math.Max(0f, plan.WidthPixels - windowX));
-      targetY = MathHelper.Clamp(targetY, 0f, Math.Max(0f, plan.HeightPixels - windowY));
+      targetX = MathHelper.Clamp(targetX, 0f, Math.Max(0f, plan.WidthPixels - WinW));
+      targetY = MathHelper.Clamp(targetY, 0f, Math.Max(0f, plan.HeightPixels - WinH));
 
       camX = Calc.Approach(camX, targetX, CAM_SPEED * Engine.TimeMult);
       camY = Calc.Approach(camY, targetY, CAM_SPEED * Engine.TimeMult);
@@ -762,19 +743,11 @@ namespace TFModFortRiseRace
       level.Camera.Origin = new Vector2(0.0001f, 0f);
     }
 
-    /// <summary>
-    /// La boite des coureurs a suivre : tous, ou le seul meneur.
-    /// </summary>
-    private bool Box(out float minX, out float minY, out float maxX, out float maxY,
-        bool leaderOnly)
+    /// <summary>Le coureur le plus avance, ou null s'il n'en reste aucun.</summary>
+    private Player Leader()
     {
-      minX = float.MaxValue;
-      minY = float.MaxValue;
-      maxX = float.MinValue;
-      maxY = float.MinValue;
-
-      Player leader = null;
-      float best = float.MinValue;
+      Player best = null;
+      float most = float.MinValue;
 
       for (int i = 0; i < racing.Length; i++)
       {
@@ -790,38 +763,92 @@ namespace TFModFortRiseRace
           continue;
         }
 
-        if (leaderOnly)
+        float progress = Progress(i);
+
+        if (progress > most)
         {
-          float progress = Progress(i);
+          most = progress;
+          best = player;
+        }
+      }
 
-          if (progress > best)
-          {
-            best = progress;
-            leader = player;
-          }
+      return best;
+    }
 
+    /// <summary>
+    /// L'ecran POUSSE, et finit par tuer.
+    ///
+    /// <b>C'est la contrepartie du cadrage sur le meneur.</b> Sans elle, un retardataire
+    /// sortirait simplement du champ et continuerait de courir en aveugle - la vue
+    /// l'aurait abandonne sans que rien ne le sanctionne. Ici le bord de l'ecran est un
+    /// mur : il repousse celui qui traine, et s'il y reste colle plus de quelques
+    /// secondes, il est ecrase.
+    ///
+    /// <b>On ne regarde aucune direction particuliere</b>, et c'est ce qui rend la regle
+    /// juste sur un anneau : selon la ligne droite ou l'on se trouve, "derriere" est a
+    /// gauche, a droite, en haut ou en bas. Le bord qui rattrape est celui qui rattrape,
+    /// quel qu'il soit.
+    ///
+    /// L'ecrasement ELIMINE, la ou une chute sur un piege renvoie a la ligne : se faire
+    /// distancer n'est pas une maladresse, c'est avoir perdu la course.
+    /// </summary>
+    private void Squeeze(Level level)
+    {
+      if (!RoundStarted || over)
+      {
+        return;
+      }
+
+      float left = camX + HALF_WIDTH;
+      float right = camX + WinW - HALF_WIDTH;
+      float top = camY + HEAD;
+      float bottom = camY + WinH - RaceTrack.FEET;
+
+      for (int i = 0; i < racing.Length; i++)
+      {
+        if (!racing[i] || rank[i] > 0)
+        {
           continue;
         }
 
-        minX = Math.Min(minX, player.X);
-        maxX = Math.Max(maxX, player.X);
-        minY = Math.Min(minY, player.Y);
-        maxY = Math.Max(maxY, player.Y);
-      }
+        Player player = Find(i);
 
-      if (leaderOnly)
-      {
-        if (leader == null)
+        if (player == null || player.Dead)
         {
-          return false;
+          continue;
         }
 
-        minX = maxX = leader.X;
-        minY = maxY = leader.Y;
-        return true;
-      }
+        bool pushed = false;
+        Vector2 at = player.Position;
 
-      return maxX > float.MinValue;
+        if (at.X < left) { at.X = left; pushed = true; }
+        else if (at.X > right) { at.X = right; pushed = true; }
+
+        if (at.Y < top) { at.Y = top; pushed = true; }
+        else if (at.Y > bottom) { at.Y = bottom; pushed = true; }
+
+        if (!pushed)
+        {
+          pinned[i] = 0f;
+          continue;
+        }
+
+        player.Position = at;
+        pinned[i] += Engine.TimeMult;
+
+        if (pinned[i] < PinFrames)
+        {
+          continue;
+        }
+
+        // Ecrase par le bord : il ne reviendra pas. Sweep ne le repose donc pas.
+        eliminated[i] = true;
+        gone[i] = true;
+        pinned[i] = 0f;
+
+        player.Die(DeathCause.Squish, -1);
+      }
     }
+
   }
 }
