@@ -44,6 +44,15 @@ namespace TFModFortRiseRace
     /// <summary>Duree maximale d'une course, en images. Filet de securite.</summary>
     private const float LIMIT = 60f * 60f * 6f;
 
+    /// <summary>
+    /// Images pendant lesquelles on verifie que les coureurs sont restes ou on les a
+    /// poses.
+    ///
+    /// Une demi-seconde : le decompte d'avant-manche dure bien plus, donc la correction
+    /// a lieu pendant que tout le monde attend le depart, et personne ne la voit.
+    /// </summary>
+    private const float SETTLE_FRAMES = 30f;
+
     private RaceTrack.Plan plan;
     private RaceFinishLine line;
 
@@ -53,6 +62,12 @@ namespace TFModFortRiseRace
     private int[] rank;
     private float[] finished;
     private bool[] gone;
+
+    /// <summary>Ou chaque coureur a ete pose. Sert a verifier qu'il y est reste.</summary>
+    private Vector2[] placed;
+
+    /// <summary>Images restantes pendant lesquelles on verifie le placement.</summary>
+    private float settle;
 
     private float clock;
     private float sinceFirst;
@@ -197,6 +212,8 @@ namespace TFModFortRiseRace
       rank = new int[slots];
       finished = new float[slots];
       gone = new bool[slots];
+      placed = new Vector2[slots];
+      settle = SETTLE_FRAMES;
 
       clock = 0f;
       sinceFirst = 0f;
@@ -209,6 +226,7 @@ namespace TFModFortRiseRace
       // des grappins doit etre vide ICI, au debut, et pas seulement a la fin.
       RaceGrapple.Reset();
       RaceWrapPatches.Reset();
+      RacePlayerPatches.Reset();
 
       Level level = Session.CurrentLevel;
 
@@ -317,6 +335,7 @@ namespace TFModFortRiseRace
         racing[i] = true;
 
         Vector2 at = Free(level, plan.StartAt(count, total));
+        placed[i] = at;
 
         var racer = new Player(i, at, Allegiance.Neutral, Allegiance.Neutral,
             Session.GetPlayerInventory(i), Session.GetSpawnHatState(i), true, true, true);
@@ -395,6 +414,7 @@ namespace TFModFortRiseRace
         return;
       }
 
+      Settle(level);
       Camera(level);
       Probe(level);
 
@@ -525,6 +545,60 @@ namespace TFModFortRiseRace
 
       Logger.Info($"[Race] releve {probes} : camera {camX:0},{camY:0} zoom {zoom:0.00}"
           + $" | {count} archer(s)" + seen);
+    }
+
+    /// <summary>
+    /// Remet sur la ligne un coureur qui n'y est pas reste.
+    ///
+    /// <b>Une garantie, pas une explication.</b> On sait qu'un archer pose sur la ligne
+    /// se retrouve parfois en haut du circuit, hors de l'ecran et immobile ; on a coupe
+    /// la seule cause identifiee - le replacement d'urgence du jeu, qui prend le sommet
+    /// de LevelTiles pour le sommet d'un bloc. S'il en reste une autre, elle produira le
+    /// meme symptome, et une course dont les coureurs sont invisibles est une course
+    /// perdue.
+    ///
+    /// On verifie donc, pendant la demi-seconde du decompte, que chacun est reste ou on
+    /// l'a mis. Et l'on ECRIT dans le journal quand il a fallu corriger : une garantie
+    /// silencieuse cacherait le defaut au lieu de le montrer, ce qui a deja coute assez
+    /// d'essais.
+    /// </summary>
+    private void Settle(Level level)
+    {
+      if (settle <= 0f || placed == null)
+      {
+        return;
+      }
+
+      settle -= Engine.TimeMult;
+
+      for (int i = 0; i < racing.Length; i++)
+      {
+        if (!racing[i])
+        {
+          continue;
+        }
+
+        Player player = Find(i);
+
+        if (player == null || player.Dead)
+        {
+          continue;
+        }
+
+        // Quarante pixels : de quoi laisser un archer glisser ou tomber d'une marche,
+        // pas de quoi laisser passer une teleportation a l'autre bout du circuit.
+        if (Math.Abs(player.Y - placed[i].Y) < 40f && Math.Abs(player.X - placed[i].X) < 40f)
+        {
+          continue;
+        }
+
+        Logger.Info($"[Race] P{i + 1} n'est pas reste sur la ligne :"
+            + $" {player.X:0},{player.Y:0} au lieu de {placed[i].X:0},{placed[i].Y:0}"
+            + " - remis en place");
+
+        player.Position = placed[i];
+        player.Speed = Vector2.Zero;
+      }
     }
 
     /// <summary>Coureurs encore en piste.</summary>

@@ -51,6 +51,33 @@ namespace TFModFortRiseRace
           AccessTools.DeclaredMethod(typeof(ArrowHUD), nameof(ArrowHUD.Render)),
           prefix: new HarmonyMethod(typeof(RacePlayerPatches), nameof(ArrowHUD_patch)));
 
+      // **Le replacement d'urgence du jeu est coupe ici.**
+      //
+      // A la fin de Player.Added, SpawnedInsideSolidCheck cherche le premier solide
+      // touche et fait Bottom = entity.Top. L'idee tient dans une salle ordinaire, ou ce
+      // solide est un bloc : l'archer remonte de quelques pixels. Sur un circuit
+      // engendre, le solide est LevelTiles - une SEULE entite qui couvre le niveau
+      // entier - et son sommet est l'ordonnee zero : l'archer part en haut du monde,
+      // hors de l'ecran, pour ne plus bouger.
+      //
+      // Ce secours ne peut donc rien secourir ici, et il ne peut que nuire. La zone de
+      // depart est degagee de son cote (voir RaceTrack.ClearStart), et la manche cherche
+      // une place libre avant de poser - c'est a eux de garantir qu'un archer ne nait
+      // pas dans la pierre, pas a une regle ecrite pour une salle de 320 sur 240.
+      MethodInfo spawnCheck = AccessTools.DeclaredMethod(typeof(Player),
+          "SpawnedInsideSolidCheck");
+
+      if (spawnCheck != null)
+      {
+        harmony.Patch(spawnCheck,
+            prefix: new HarmonyMethod(typeof(RacePlayerPatches), nameof(SpawnedInside_patch)));
+      }
+      else
+      {
+        Logger.Error("[Race] Player.SpawnedInsideSolidCheck introuvable : un archer pose "
+            + "dans la pierre sera renvoye en haut du circuit");
+      }
+
       // La visee libre, sans toucher aux variantes du joueur : le jeu decide de
       // l'arrondi a huit directions en passant "snap" a GetAimDirection, et l'on repond
       // a sa place. Un grappin lance a quinze degres pres rate son point d'ancrage,
@@ -73,6 +100,49 @@ namespace TFModFortRiseRace
       {
         snap = false;
       }
+    }
+
+    /// <summary>Combien de fois le secours aurait agi. Zero attendu, une fois la zone degagee.</summary>
+    private static int rescued;
+
+    /// <summary>Remet le compte a zero au debut d'une manche.</summary>
+    public static void Reset()
+    {
+      rescued = 0;
+    }
+
+    /// <summary>
+    /// Coupe le replacement d'urgence, et DIT s'il aurait agi.
+    ///
+    /// On ne se contente pas de le couper : s'il aurait agi, c'est qu'un archer nait
+    /// encore dans la pierre, et cela reste un defaut a corriger a la source. Le silence
+    /// serait pire que le symptome - c'est lui qui a coute trois essais.
+    /// </summary>
+    public static bool SpawnedInside_patch(Player __instance)
+    {
+      if (!RaceRenderPatches.IsRaceActive())
+      {
+        return true;
+      }
+
+      try
+      {
+        if (rescued < 4)
+        {
+          rescued++;
+
+          Entity hit = __instance.CollideFirst(GameTags.Solid);
+
+          Logger.Info($"[Race] P{__instance.PlayerIndex + 1} secours ignore a"
+              + $" {__instance.X:0},{__instance.Y:0} - touche "
+              + (hit == null ? "RIEN" : hit.GetType().Name + $" dont le sommet est {hit.Top:0}"));
+        }
+      }
+      catch (Exception)
+      {
+      }
+
+      return false;
     }
 
     /// <summary>Aucun compteur de fleches pendant une course.</summary>
