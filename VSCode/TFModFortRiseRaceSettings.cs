@@ -48,6 +48,22 @@ namespace TFModFortRiseRace
     /// <summary>La camera colle au meneur, plutot que de cadrer tout le monde.</summary>
     public bool RaceFollowLeader { get; set; } = false;
 
+    /// <summary>
+    /// Poser les coureurs sur la ligne droite du HAUT.
+    ///
+    /// <b>Un interrupteur d'observation, pas un choix de jeu</b>, et il est allume pour
+    /// que la prochaine partie reponde a une question : les archers poses en bas, a 709
+    /// pixels, se retrouvent a -8 avant la premiere image. Le couloir du haut tient
+    /// entierement dans les 240 premiers pixels - la hauteur d'un ecran, et celle de la
+    /// grille que le jeu batit quand il ignore qu'on lui en a demande une plus grande.
+    ///
+    /// S'ils s'y comportent normalement, la cause est bien la ; s'ils sautent aussi,
+    /// elle est ailleurs et il faudra chercher autre chose. Dans les deux cas, on
+    /// eteindra ensuite - la ligne d'arrivee est en bas, ce depart-ci ne fait pas une
+    /// course jouable.
+    /// </summary>
+    public bool RaceStartOnTop { get; set; } = true;
+
     public override void Create(ISettingsCreate settings)
     {
       settings.CreateNumber("ring width (screens)", RaceWidth,
@@ -67,6 +83,9 @@ namespace TFModFortRiseRace
 
       settings.CreateOnOff("camera follows the leader", RaceFollowLeader,
           (x) => { RaceFollowLeader = x; TFModFortRiseRaceModule.SaveSettingsNow(); });
+
+      settings.CreateOnOff("start on the top straight (test)", RaceStartOnTop,
+          (x) => { RaceStartOnTop = x; TFModFortRiseRaceModule.SaveSettingsNow(); });
     }
   }
 }

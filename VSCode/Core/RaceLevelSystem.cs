@@ -45,7 +45,8 @@ namespace TFModFortRiseRace
             TFModFortRiseRaceModule.Settings.RaceWidth,
             TFModFortRiseRaceModule.Settings.RaceHeight,
             TFModFortRiseRaceModule.Settings.RaceThickness,
-            TFModFortRiseRaceModule.Settings.RaceDensity);
+            TFModFortRiseRaceModule.Settings.RaceDensity,
+            TFModFortRiseRaceModule.Settings.RaceStartOnTop);
 
         RememberSourceLevel(matchSettings);
 

@@ -100,6 +100,18 @@ namespace TFModFortRiseRace
       /// Avant et non apres : la course commence en franchissant la ligne, et l'on veut
       /// que le premier franchissement soit celui du depart - pas un tour vole.
       /// </summary>
+      /// <summary>
+      /// Vrai pour poser les coureurs sur la ligne droite du HAUT plutot que du bas.
+      ///
+      /// <b>C'est un interrupteur d'observation, pas un choix de jeu.</b> Les archers
+      /// poses en bas, a 709 pixels, se retrouvent a -8 avant la premiere image. Le
+      /// couloir du haut, lui, tient entierement dans les 240 premiers pixels - la
+      /// hauteur d'un ecran, et la hauteur de la grille que le jeu batit quand il ne
+      /// sait pas qu'on lui en a demande une plus grande. Si les archers s'y comportent
+      /// normalement, la cause est dessus ; s'ils sautent aussi, elle est ailleurs.
+      /// </summary>
+      public bool StartOnTop;
+
       public Vector2 StartAt(int index, int total)
       {
         // Etales sur quelques cases, tous a la meme distance de la ligne a une case
@@ -112,7 +124,12 @@ namespace TFModFortRiseRace
           column = Thickness + 2;
         }
 
-        return new Vector2(column * CELL + CELL / 2f, (BottomFloorRow - 1) * CELL + CELL - 1f);
+        // Le sol du couloir du haut est le DESSUS du bloc central ; celui du bas est le
+        // mur d'enceinte. Dans les deux cas on se pose sur la derniere case libre
+        // au-dessus de la premiere case pleine.
+        int floorRow = StartOnTop ? TopFloorRow : BottomFloorRow;
+
+        return new Vector2(column * CELL + CELL / 2f, (floorRow - 1) * CELL + CELL - 1f);
       }
 
       /// <summary>Le milieu du couloir du bas, en pixels : la hauteur de la ligne.</summary>
@@ -145,7 +162,8 @@ namespace TFModFortRiseRace
     /// <param name="heightScreens">Hauteur de l'anneau, en ecrans.</param>
     /// <param name="thickness">Epaisseur du couloir, en cases.</param>
     /// <param name="density">Densite des obstacles et des pieges, de 0 a 10.</param>
-    public static Plan Build(int widthScreens, int heightScreens, int thickness, int density)
+    public static Plan Build(int widthScreens, int heightScreens, int thickness, int density,
+        bool startOnTop = false)
     {
       widthScreens = Math.Max(2, Math.Min(12, widthScreens));
       heightScreens = Math.Max(2, Math.Min(8, heightScreens));
@@ -173,6 +191,8 @@ namespace TFModFortRiseRace
       // tour compte un vrai tour, et non un aller-retour devant la ligne.
       plan.FinishColumn = plan.Columns / 4;
       plan.CheckColumn = plan.Columns - plan.Columns / 4;
+
+      plan.StartOnTop = startOnTop;
 
       Routes(plan, density);
       Ladders(plan);
