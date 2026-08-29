@@ -209,6 +209,7 @@ namespace TFModFortRiseRace
       // des grappins doit etre vide ICI, au debut, et pas seulement a la fin.
       RaceGrapple.Reset();
       RaceWrapPatches.Reset();
+      RacePlayerPatches.Watch();
 
       Level level = Session.CurrentLevel;
 

@@ -36,6 +36,7 @@ namespace TFModFortRiseRace
 
       harmony.Patch(
           AccessTools.DeclaredMethod(typeof(Player), nameof(Player.Update)),
+          prefix: new HarmonyMethod(typeof(RacePlayerPatches), nameof(Update_before)),
           postfix: new HarmonyMethod(typeof(RacePlayerPatches), nameof(Update_patch)));
 
       harmony.Patch(
@@ -64,6 +65,30 @@ namespace TFModFortRiseRace
         harmony.Patch(aim,
             prefix: new HarmonyMethod(typeof(RacePlayerPatches), nameof(GetAimDirection_patch)));
       }
+    }
+
+    /// <summary>Images observees. On s'arrete court : c'est un releve, pas un journal.</summary>
+    private static int watched;
+
+    /// <summary>Remet l'observation a zero au debut d'une manche.</summary>
+    public static void Watch()
+    {
+      watched = 0;
+    }
+
+    /// <summary>
+    /// L'ordonnee AVANT que l'archer ne se mette a jour.
+    ///
+    /// <b>On cherche qui l'ecrit.</b> Pose a 709 il finit a -8 ; pose a 149 il finit a
+    /// -8 aussi. Meme destination depuis deux departs differents, abscisse intacte : ce
+    /// n'est pas un deplacement, c'est une AFFECTATION. Reste a savoir si elle a lieu
+    /// dans la mise a jour de l'archer - sa physique, son bouclage - ou en dehors, par
+    /// quelqu'un d'autre. Comparer les deux bouts de son update repond exactement a
+    /// cela, et rien d'autre ne le dira.
+    /// </summary>
+    public static void Update_before(Player __instance, out float __state)
+    {
+      __state = __instance.Y;
     }
 
     /// <summary>Le grappin part a l'angle exact du stick.</summary>
@@ -181,11 +206,26 @@ namespace TFModFortRiseRace
     /// scene ne nous appartient pas, ce qui exclut de le faire depuis le grappin
     /// lui-meme.
     /// </summary>
-    public static void Update_patch(Player __instance)
+    public static void Update_patch(Player __instance, float __state)
     {
       if (!RaceRenderPatches.IsRaceActive() || __instance.Dead)
       {
         return;
+      }
+
+      // Un saut d'ordonnee pendant la mise a jour de l'archer : on le dit, avec les
+      // deux bouts. Au-dela d'un pixel, ce n'est plus de la physique.
+      if (watched < 12 && Math.Abs(__instance.Y - __state) > 1f)
+      {
+        watched++;
+        Logger.Info($"[Race] P{__instance.PlayerIndex + 1} DEDANS son update :"
+            + $" {__state:0.0} -> {__instance.Y:0.0} (etat {__instance.State})");
+      }
+      else if (watched < 12)
+      {
+        watched++;
+        Logger.Info($"[Race] P{__instance.PlayerIndex + 1} update sans saut :"
+            + $" {__state:0.0} -> {__instance.Y:0.0} (etat {__instance.State})");
       }
 
       try

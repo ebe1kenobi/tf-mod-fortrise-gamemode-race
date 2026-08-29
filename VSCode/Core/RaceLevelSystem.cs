@@ -43,7 +43,7 @@ namespace TFModFortRiseRace
       {
         Current = RaceTrack.Build(
             TFModFortRiseRaceModule.Settings.RaceWidth,
-            TFModFortRiseRaceModule.Settings.RaceHeight,
+            TFModFortRiseRaceModule.Settings.RaceHeightRows,
             TFModFortRiseRaceModule.Settings.RaceThickness,
             TFModFortRiseRaceModule.Settings.RaceDensity,
             TFModFortRiseRaceModule.Settings.RaceStartOnTop);

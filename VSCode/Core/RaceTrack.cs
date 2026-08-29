@@ -159,19 +159,26 @@ namespace TFModFortRiseRace
     /// Construit le circuit.
     /// </summary>
     /// <param name="widthScreens">Largeur de l'anneau, en ecrans.</param>
-    /// <param name="heightScreens">Hauteur de l'anneau, en ecrans.</param>
+    /// <param name="heightRows">
+    /// Hauteur de l'anneau, en RANGEES de dix pixels.
+    ///
+    /// En rangees et non en ecrans : l'unite d'ecran ne descendait pas en dessous de
+    /// quarante-huit rangees, alors que la question du moment se pose justement sur des
+    /// hauteurs plus fines - trente rangees font trois cents pixels, un peu plus qu'un
+    /// ecran.
+    /// </param>
     /// <param name="thickness">Epaisseur du couloir, en cases.</param>
     /// <param name="density">Densite des obstacles et des pieges, de 0 a 10.</param>
-    public static Plan Build(int widthScreens, int heightScreens, int thickness, int density,
+    public static Plan Build(int widthScreens, int heightRows, int thickness, int density,
         bool startOnTop = false)
     {
       widthScreens = Math.Max(2, Math.Min(12, widthScreens));
-      heightScreens = Math.Max(2, Math.Min(8, heightScreens));
+      heightRows = Math.Max(20, Math.Min(144, heightRows));
 
       var plan = new Plan
       {
         Columns = widthScreens * SCREEN_COLS,
-        Rows = heightScreens * SCREEN_ROWS,
+        Rows = heightRows,
       };
 
       // L'epaisseur doit laisser un bloc central : deux couloirs qui se rejoignent au
