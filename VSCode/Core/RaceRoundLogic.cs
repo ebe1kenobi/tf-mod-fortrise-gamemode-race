@@ -65,6 +65,12 @@ namespace TFModFortRiseRace
     private float camY;
     private float zoom = 1f;
 
+    /// <summary>Images ecoulees depuis le dernier releve de diagnostic.</summary>
+    private float probe;
+
+    /// <summary>Releves deja ecrits. On s'arrete a cinq : c'est un releve, pas un journal.</summary>
+    private int probes;
+
     /// <summary>Sans miasma : la course a sa propre horloge, rien ne doit la presser.</summary>
     public RaceRoundLogic(Session session) : base(session, false)
     {
@@ -229,6 +235,19 @@ namespace TFModFortRiseRace
       camX = MathHelper.Clamp(start.X - WinW / 2f, 0f, Math.Max(0f, plan.WidthPixels - WinW));
       camY = MathHelper.Clamp(start.Y - WinH / 2f, 0f, Math.Max(0f, plan.HeightPixels - WinH));
 
+      // **Un releve, pas une supposition.** Les archers ne s'affichent pas et trois
+      // hypotheses successives sont tombees a cote : on ecrit donc ce qu'on POSE, puis
+      // ce que le jeu en fait. Une ligne par manche, plus cinq releves espaces d'une
+      // seconde : de quoi trancher entre "mal places", "mal cadres" et "mal dessines"
+      // sans avoir a deviner une quatrieme fois.
+      Logger.Info($"[Race] pose : circuit {plan.WidthPixels}x{plan.HeightPixels}px, "
+          + $"couloir {plan.Thickness}, ligne col {plan.FinishColumn}, "
+          + $"depart {start.X:0},{start.Y:0} | camera {camX:0},{camY:0} zoom {zoom:0.00} "
+          + $"| ecran {WinW:0}x{WinH:0}");
+
+      probe = 0f;
+      probes = 0;
+
       line = new RaceFinishLine(
           new Vector2(plan.FinishColumn * RaceTrack.CELL + RaceTrack.CELL / 2f,
               plan.BottomLaneMiddle),
@@ -318,6 +337,7 @@ namespace TFModFortRiseRace
       }
 
       Camera(level);
+      Probe(level);
 
       if (over)
       {
@@ -396,6 +416,47 @@ namespace TFModFortRiseRace
           Logger.Error($"RaceRoundLogic.Sweep({i}): " + e.Message);
         }
       }
+    }
+
+    /// <summary>
+    /// Cinq releves espaces d'une seconde : ou sont vraiment les archers, et ou
+    /// regarde vraiment la camera.
+    ///
+    /// On releve la position que le JEU leur donne, pas celle qu'on leur a posee : entre
+    /// les deux il y a le placement anti-ecrasement, la gravite, et tout ce qui peut
+    /// deplacer un archer a son arrivee. C'est precisement cet ecart qu'on cherche.
+    /// </summary>
+    private void Probe(Level level)
+    {
+      if (probes >= 5)
+      {
+        return;
+      }
+
+      probe += Engine.TimeMult;
+
+      if (probe < 60f)
+      {
+        return;
+      }
+
+      probe = 0f;
+      probes++;
+
+      var seen = new System.Text.StringBuilder();
+      int count = 0;
+
+      foreach (Entity entity in level[GameTags.Player])
+      {
+        if (entity is Player player)
+        {
+          count++;
+          seen.Append($" P{player.PlayerIndex + 1}={player.X:0},{player.Y:0}");
+        }
+      }
+
+      Logger.Info($"[Race] releve {probes} : camera {camX:0},{camY:0} zoom {zoom:0.00}"
+          + $" | {count} archer(s)" + seen);
     }
 
     /// <summary>Coureurs encore en piste.</summary>

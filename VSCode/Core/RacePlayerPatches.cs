@@ -1,4 +1,5 @@
 using System;
+using System.Reflection;
 using FortRise;
 using HarmonyLib;
 using Microsoft.Xna.Framework;
@@ -49,6 +50,29 @@ namespace TFModFortRiseRace
       harmony.Patch(
           AccessTools.DeclaredMethod(typeof(ArrowHUD), nameof(ArrowHUD.Render)),
           prefix: new HarmonyMethod(typeof(RacePlayerPatches), nameof(ArrowHUD_patch)));
+
+      // La visee libre, sans toucher aux variantes du joueur : le jeu decide de
+      // l'arrondi a huit directions en passant "snap" a GetAimDirection, et l'on repond
+      // a sa place. Un grappin lance a quinze degres pres rate son point d'ancrage,
+      // alors qu'une fleche a quinze degres pres touche encore - la precision compte
+      // donc plus ici que dans le jeu d'origine.
+      MethodInfo aim = AccessTools.DeclaredMethod(typeof(PlayerInput),
+          nameof(PlayerInput.GetAimDirection));
+
+      if (aim != null)
+      {
+        harmony.Patch(aim,
+            prefix: new HarmonyMethod(typeof(RacePlayerPatches), nameof(GetAimDirection_patch)));
+      }
+    }
+
+    /// <summary>Le grappin part a l'angle exact du stick.</summary>
+    public static void GetAimDirection_patch(ref bool snap)
+    {
+      if (RaceRenderPatches.IsRaceActive())
+      {
+        snap = false;
+      }
     }
 
     /// <summary>Aucun compteur de fleches pendant une course.</summary>
