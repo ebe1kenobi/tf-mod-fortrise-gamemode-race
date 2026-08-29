@@ -20,8 +20,14 @@ namespace TFModFortRiseRace
     /// <summary>Largeur du circuit, en ecrans de trente-deux cases.</summary>
     public int RaceWidth { get; set; } = 4;
 
-    /// <summary>Hauteur du circuit, en ecrans de vingt-quatre rangees.</summary>
-    public int RaceHeight { get; set; } = 3;
+    /// <summary>
+    /// Hauteur du circuit, en ecrans de vingt-quatre rangees.
+    ///
+    /// DEUX, et non trois : a trois ecrans, les montants verticaux faisaient plus de
+    /// trois cents pixels a grimper, ce qui transformait chaque tour en escalade. Un
+    /// circuit se court ; la montee doit en etre un passage, pas la moitie.
+    /// </summary>
+    public int RaceHeight { get; set; } = 2;
 
     /// <summary>Epaisseur du couloir de l'anneau, en cases.</summary>
     public int RaceThickness { get; set; } = 14;
@@ -48,7 +54,7 @@ namespace TFModFortRiseRace
           (x) => { RaceWidth = x; TFModFortRiseRaceModule.SaveSettingsNow(); }, 2, 12);
 
       settings.CreateNumber("ring height (screens)", RaceHeight,
-          (x) => { RaceHeight = x; TFModFortRiseRaceModule.SaveSettingsNow(); }, 2, 8);
+          (x) => { RaceHeight = x; TFModFortRiseRaceModule.SaveSettingsNow(); }, 2, 6);
 
       settings.CreateNumber("lane thickness (cells)", RaceThickness,
           (x) => { RaceThickness = x; TFModFortRiseRaceModule.SaveSettingsNow(); }, 6, 24);

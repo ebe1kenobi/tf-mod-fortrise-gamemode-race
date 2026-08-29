@@ -20,8 +20,14 @@ namespace TFModFortRiseRace
   /// </summary>
   public class RaceHud : Entity
   {
-    /// <summary>La couche du HUD : elle se dessine en coordonnees d'ecran.</summary>
-    private const int LAYER = 1;
+    /// <summary>
+    /// La couche du HUD du jeu : elle se dessine en coordonnees d'ecran.
+    ///
+    /// <b>TROIS, et surtout pas un.</b> Un Level ne declare que les couches -3, 0, 2, 3,
+    /// 4 et 10 ; <c>Scene.Add</c> indexe ce dictionnaire SANS garde, et une couche
+    /// inexistante y leve un KeyNotFoundException.
+    /// </summary>
+    private const int LAYER = 3;
 
     private const float BAR_Y = 12f;
     private const float BAR_MARGIN = 20f;

@@ -217,9 +217,17 @@ namespace TFModFortRiseRace
 
       Players = SpawnRacers(level);
 
-      zoom = FitZoom;
-      camX = 0f;
-      camY = 0f;
+      // **La camera part DEJA sur la ligne de depart, a zoom plein.**
+      //
+      // Elle partait du coin haut-gauche au zoom d'ensemble, et rejoignait les coureurs
+      // en convergeant : une seconde entiere pendant laquelle la vue traversait le
+      // circuit, et une fenetre ou les archers passaient sous le bas de l'ecran. Poser
+      // la bonne vue tout de suite ne coute rien et supprime la traversee.
+      Vector2 start = plan.StartAt(0, 1);
+
+      zoom = 1f;
+      camX = MathHelper.Clamp(start.X - WinW / 2f, 0f, Math.Max(0f, plan.WidthPixels - WinW));
+      camY = MathHelper.Clamp(start.Y - WinH / 2f, 0f, Math.Max(0f, plan.HeightPixels - WinH));
 
       line = new RaceFinishLine(
           new Vector2(plan.FinishColumn * RaceTrack.CELL + RaceTrack.CELL / 2f,

@@ -33,6 +33,29 @@ namespace TFModFortRiseRace
       harmony.Patch(
           AccessTools.DeclaredMethod(typeof(Player), nameof(Player.Update)),
           postfix: new HarmonyMethod(typeof(RacePlayerPatches), nameof(Update_patch)));
+
+      harmony.Patch(
+          AccessTools.DeclaredMethod(typeof(Player), nameof(Player.HUDRender)),
+          prefix: new HarmonyMethod(typeof(RacePlayerPatches), nameof(HUDRender_patch)));
+    }
+
+    /// <summary>
+    /// Supprime les copies FANTOMES du compteur de fleches.
+    ///
+    /// <b>C'est ce qu'on prenait pour des archers invisibles.</b>
+    /// <c>GameplayLayer.BatchedRender</c> dessine le compteur de chaque archer CINQ
+    /// fois : une fois a sa place, puis quatre fois decale de 320 et de 240 pixels, en
+    /// dur, pour couvrir le bouclage de l'ecran. Sur un circuit de mille pixels ce
+    /// bouclage n'existe pas - on l'a coupe - mais les copies, elles, continuaient
+    /// d'etre dessinees a trois cents pixels de leur archer, en plein mur. On voyait donc
+    /// des compteurs sans personne dessous, et un archer bien reel ailleurs.
+    ///
+    /// Le parametre <c>wrapped</c> distingue exactement la vraie du fantome : le jeu le
+    /// pose lui-meme a vrai pour les quatre copies.
+    /// </summary>
+    public static bool HUDRender_patch(bool wrapped)
+    {
+      return !(wrapped && RaceRenderPatches.IsRaceActive());
     }
 
     /// <summary>

@@ -241,7 +241,7 @@ namespace TFModFortRiseRace
           break;
         }
 
-        switch (Calc.Random.Next(3))
+        switch (Calc.Random.Next(4))
         {
           case 0:
             // Un ilot a mi-hauteur : dessous ou dessus, au choix.
@@ -255,6 +255,11 @@ namespace TFModFortRiseRace
             Slab(plan, bottomRow - 1, col + 1, Math.Max(1, width - 2));
             break;
 
+          case 2:
+            // Une PENTE : elle monte puis redescend, une case a la fois.
+            width = Ramp(plan, bottomRow, col, toCol);
+            break;
+
           default:
             // Une avancee depuis le plafond : elle force au sol, donc dans la boue et
             // les braises qu'on y a posees.
@@ -265,6 +270,45 @@ namespace TFModFortRiseRace
 
         col += width + step;
       }
+    }
+
+    /// <summary>
+    /// Une pente : elle monte, tient un palier, puis redescend.
+    ///
+    /// <b>Le jeu n'a pas de pentes</b> - son decor est une grille de cases pleines ou
+    /// vides, et il n'existe aucune tuile inclinee. Ce qu'on peut lui demander de mieux
+    /// est un escalier d'une case par colonne : c'est ce que fait cette forme, et le
+    /// choix de tuile du jeu, qui regarde les voisines, en dessine les diagonales
+    /// lui-meme. Un archer lance la monte sans sauter, ce qui est exactement ce qu'une
+    /// pente doit donner.
+    ///
+    /// La descente est aussi longue que la montee : une pente qui s'arrete net redevient
+    /// une falaise, et l'on retombe au lieu de repartir avec son elan.
+    /// </summary>
+    private static int Ramp(Plan plan, int floorRow, int col, int limit)
+    {
+      int rise = Calc.Random.Range(2, 5);
+      int flat = Calc.Random.Range(1, 5);
+      int width = rise * 2 + flat;
+
+      if (col + width >= limit)
+      {
+        return 0;
+      }
+
+      for (int i = 0; i < width; i++)
+      {
+        // Hauteur de la colonne : on monte case par case, on tient, on redescend.
+        int height = i < rise ? i + 1
+                   : (i < rise + flat ? rise : width - i);
+
+        for (int step = 0; step < height; step++)
+        {
+          Slab(plan, floorRow - step, col + i, 1);
+        }
+      }
+
+      return width;
     }
 
     /// <summary>Une dalle pleine d'une rangee, bornee a la grille.</summary>
