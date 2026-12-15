@@ -504,9 +504,14 @@ namespace TFModFortRiseRace
 
         try
         {
-          level.Add(new Player(i, plan.StartAt(0, 1),
+          var back = new Player(i, plan.StartAt(0, 1),
               Allegiance.Neutral, Allegiance.Neutral,
-              Session.GetPlayerInventory(i), Session.GetSpawnHatState(i), false, false, true));
+              Session.GetPlayerInventory(i), Session.GetSpawnHatState(i), false, false, true);
+          level.Add(back);
+          // Le jeu ne lance le compte a rebours de l'etiquette du nom qu'a l'intro de la
+          // manche (VersusStart) : sans cet appel, un archer recree en pleine manche
+          // garde son nom au-dessus de la tete jusqu'a la fin.
+          back.Indicator?.OnIntroStart(true);
 
           // On revient AVANT la ligne : le poste de controle est desarme, donc ce
           // passage-la ne comptera pas de tour. Rentrer par la ligne ne doit pas
