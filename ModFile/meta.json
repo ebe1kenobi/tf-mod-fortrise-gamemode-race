@@ -1,6 +1,6 @@
 {
   "name": "Race",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "ebe1.kenobi",
   "description": "A footrace. The level is replaced by one lane per archer, all with the same obstacles, ten screens long. First to the finish line takes the round - and the camera waits for nobody.",
   "dll": "TFModFortRiseRace.dll",
